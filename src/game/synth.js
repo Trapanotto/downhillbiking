@@ -1,0 +1,10 @@
+// Wind, gravel, crowd and applause beds, synthesised off the main thread so nothing hitches.
+const SR=48000,send=o=>postMessage(o,Object.values(o).flat().map(d=>d.buffer));
+const noise=(sec,f)=>{const n=Math.round(SR*sec),ch=[new Float32Array(n),new Float32Array(n)];for(const d of ch)f(d,SR);return ch};
+    const pink=noise(5,d=>{let a=0,b=0,e=0;for(let i=0;i<d.length;i++){const w=Math.random()*2-1;a=.997*a+w*.029;b=.963*b+w*.076;e=.57*e+w*.30;d[i]=(a*1.7+b+e*.5)*.7}});const brown=noise(6,d=>{let a=0;for(let i=0;i<d.length;i++){a=.994*a+(Math.random()*2-1)*.075;d[i]=a*1.3}});
+    const gravel=noise(4,(d,sr)=>{for(let i=0;i<d.length;i++)d[i]*=1;let i=0;while(i<d.length){const L=sr*(.0012+Math.random()*.006),A=Math.random()**3*.9,f=900+Math.random()*3600;for(let k=0;k<L*4&&i+k<d.length;k++)d[i+k]+=A*Math.exp(-k/L)*Math.sin(k/sr*6.283*f)*(.6+.4*Math.random());i+=sr*(.0008+Math.random()**2*.011)}});
+    send({pink,brown,gravel}); // the ride first, the crowd is 700 m away
+    const crowd=noise(9,(d,sr)=>{const V=70;for(let v=0;v<V;v++){let t=Math.random()*sr*1.2;while(t<d.length){const L=sr*(.5+Math.random()*1.5),f0=(Math.random()<.4?320:200)*(1+Math.random()*.7),A=(.25+Math.random()*.75)*.052,g=.35+Math.random()*.5,vib=4+Math.random()*3,up=1+Math.random()*.4;let ph=0;const F1=650+Math.random()*350,F2=1050+Math.random()*350;for(let k=0;k<L;k++){const u=k/L,i=(t+k)|0;const f=f0*(1+(up-1)*Math.sin(u*2.6))*(1+.012*Math.sin(k/sr*6.28*vib));ph+=f/sr;const e=Math.min(1,u*9)*Math.pow(1-u,g);let s=0;for(let h=1;h<9;h++){const fr=f*h;s+=Math.sin(ph*h*6.2832)/h*(Math.exp(-(((fr-F1)/260)**2))+.65*Math.exp(-(((fr-F2)/300)**2))+.05)}if(i<d.length)d[i]+=A*e*s}t+=L*(.7+Math.random()*1.7)}}
+      const X=sr*.6|0;for(let i=0;i<X;i++){const u=i/X;d[i]=d[i]*u+d[d.length-X+i]*(1-u)}});
+    const clap=noise(5,(d,sr)=>{for(let k=0;k<900;k++){let i=(Math.random()*d.length)|0;const A=.05+Math.random()*.12,L=sr*.0045;for(let q=0;q<L*5&&i+q<d.length;q++)d[i+q]+=A*Math.exp(-q/L)*(Math.random()*2-1)}});
+send({crowd,clap});

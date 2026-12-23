@@ -1,0 +1,6 @@
+node_modules/
+dist/
+raw_assets/
+.claude/
+*.mp4
+tools/look.sh

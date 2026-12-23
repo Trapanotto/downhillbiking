@@ -1,0 +1,6 @@
+// node tools/pace.mjs  -> real-time frame pacing over ~20 s of the first descent, with the adaptive resolution trace
+import {chromium} from 'playwright-core';const b=await chromium.launch({channel:'msedge',headless:true,args:['--use-angle=d3d11','--enable-gpu','--ignore-gpu-blocklist']});setTimeout(async()=>{console.log('TIMEOUT');await b.close();process.exit(2)},70000);
+const p=await b.newPage({viewport:{width:1920,height:1080}});p.on('pageerror',e=>console.log('PAGEERR',e.message));await p.goto(process.env.URL||'http://127.0.0.1:5173/');await p.waitForFunction('window.ready===true',null,{timeout:40000});
+await p.evaluate(()=>{window.FT=[];let l=performance.now();const k=()=>{const n=performance.now();FT.push([n-l,T.res.k,T.state]);l=n;requestAnimationFrame(k)};requestAnimationFrame(k)});await p.waitForTimeout(2500);await p.keyboard.press('Space');
+for(let i=0;i<6;i++){await p.waitForTimeout(3000);console.log(await p.evaluate(()=>{const a=FT.splice(0).map(x=>x[0]).sort((x,y)=>x-y);return `frames ${a.length} min ${a[0].toFixed(1)} median ${a[a.length>>1].toFixed(1)} p95 ${a[a.length*.95|0].toFixed(1)} max ${a.at(-1).toFixed(0)} | res ${T.res.k.toFixed(2)} ${T.post.rw}x${T.post.rh} ${T.state} s${T.bike.s.toFixed(0)}`}))}
+await b.close();process.exit(0)

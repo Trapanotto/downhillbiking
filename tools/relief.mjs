@@ -1,0 +1,3 @@
+// Top-down relief pictures of the baked mid/far terrain: node tools/relief.mjs outDir
+import fs from 'node:fs';import sharp from 'sharp';
+for(const n of ['mh','fh']){const b=fs.readFileSync('raw_assets/cache_'+n+'.bin');const H=new Float32Array(b.buffer.slice(b.byteOffset,b.byteOffset+b.length));const N=Math.round(Math.sqrt(H.length));const o=Buffer.alloc(N*N);for(let j=1;j<N-1;j++)for(let i=1;i<N-1;i++){const k=j*N+i;o[k]=Math.max(0,Math.min(255,128+(H[k+1]-H[k-1])*14+(H[k+N]-H[k-N])*14))}await sharp(o,{raw:{width:N,height:N,channels:1}}).resize(1000,1000).png().toFile(process.argv[2]+'/'+n+'.png');console.log(n,N)}
