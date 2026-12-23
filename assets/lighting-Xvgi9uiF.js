@@ -1,1 +1,0 @@
-export{r as depthMat}from"./lighting-3rW9zNv_.js";
