@@ -1,0 +1,1 @@
+export{n as depthMat}from"./lighting-CQPLgFf4.js";
