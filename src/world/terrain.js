@@ -53,8 +53,8 @@ const FPARS=TEX+/*glsl*/`
 varying float vDist;varying vec3 vBase;float tRough,tAO;vec3 tN;
 vec3 cl(vec4 c,float l){return c.rgb/uAvg[int(l)];}
 void layer(vec2 uv,float l,float macro,out vec3 c,out vec4 n){ // two rotated scales break up tiling
-  vec4 a=texture(uCol,vec3(uv,l));n=texture(uNor,vec3(uv,l));vec2 u2=mat2(.788,-.615,.615,.788)*uv*.31+vec2(.37,.71);
-  vec3 b=texture(uCol,vec3(u2,l)).rgb;vec4 n2=texture(uNor,vec3(u2,l));vec3 A=a.rgb/uAvg[int(l)],B=b/uAvg[int(l)];
+  vec4 a=texture(uCol,vec3(uv,l),-.7);n=texture(uNor,vec3(uv,l),-.7);vec2 u2=mat2(.788,-.615,.615,.788)*uv*.31+vec2(.37,.71);
+  vec3 b=texture(uCol,vec3(u2,l),-.7).rgb;vec4 n2=texture(uNor,vec3(u2,l),-.7);vec3 A=a.rgb/uAvg[int(l)],B=b/uAvg[int(l)];
   c=mix(A*mix(vec3(1.),B,.55),B,macro);n.xy=n.xy*2.-1.;n2.xy=n2.xy*2.-1.;n.xy=mix(n.xy+n2.xy*.6,n2.xy*.8,macro);n.z=mix(n.z,n2.z,.35+.5*macro);}
 vec3 bands(float y,vec2 p,out float cream){ // Moenkopi-like strata
   float w=y+fb(p*.012)*5.+fb(p*.09)*.7;float b1=vn(vec2(w*.115,3.7)),b2=vn(vec2(w*.41,9.1)),b3=vn(vec2(w*1.7,1.3));

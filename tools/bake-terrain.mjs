@@ -1,6 +1,6 @@
 // Bakes all terrain: macro shape -> droplet erosion -> trail carving -> sun visibility + AO. Multi-threaded.
 import {Worker,isMainThread,workerData,parentPort} from 'node:worker_threads'; import os from 'node:os'; import fs from 'node:fs'; import zlib from 'node:zlib';
-import {buildCourse,nearest,REGION,MID,FAR,SUN,lerp,clamp,smooth} from '../src/world/course.js'; import {noise,fbm,ridged} from '../src/world/noise.js';
+import {buildCourse,nearest,REGION,MID,FAR,SUN,START_Y,lerp,clamp,smooth} from '../src/world/course.js'; import {noise,fbm,ridged} from '../src/world/noise.js';
 const D=Math.PI/180, C=buildCourse(), main=C.main;
 const MG={x0:REGION.x0-32,z0:REGION.z0-32,res:1,nx:REGION.w+65,nz:REGION.h+65};
 const NX=REGION.w/REGION.res,NZ=REGION.h/REGION.res, LX=REGION.w*2,LZ=REGION.h*2;
@@ -8,7 +8,7 @@ const gzJobs=[];const gz=(f,b)=>gzJobs.push(new Promise(ok=>zlib.gzip(Buffer.fro
 // ---- macro -------------------------------------------------------------
 const zMean=[];{const P=main.pts;for(let z=120;z>=-1000;z-=4){let w=0,s=0;for(let i=0;i<P.length;i+=8){const k=Math.exp(-(((P[i].z-z)/26)**2));w+=k;s+=k*P[i].ys}zMean.push(w>1e-6?s/w:null)}
   let l=zMean.find(v=>v!==null);for(let i=0;i<zMean.length;i++){if(zMean[i]===null)zMean[i]=l;l=zMean[i]}
-  for(let i=0;i<zMean.length;i++){const z=120-i*4;if(z>4)zMean[i]=236+(z-4)*.42;}}
+  for(let i=0;i<zMean.length;i++){const z=120-i*4;if(z>4)zMean[i]=START_Y+(z-4)*.42;}}
 const zm=z=>{const u=clamp((120-z)/4,0,zMean.length-1.001),i=u|0;return lerp(zMean[i],zMean[i+1],u-i)};
 const terr=(h,x,z)=>{const per=7.5,w=fbm(x*.011,z*.011,3)*5,q=(h+w)/per,i=Math.floor(q),f=q-i;const hard=.5+.5*noise(i*7.3,3.1);const e=lerp(.5,.86,hard);const g=f<e?f/e*lerp(.62,.3,hard):lerp(lerp(.62,.3,hard),1,smooth(0,1,(f-e)/(1-e)));return (i+g)*per-w};
 function valley(x,z){ // broad desert floor + mesas; meets the mountain foot
@@ -65,7 +65,7 @@ function trailAt(x,z,h0,hint){ // returns [height, trail, cream, grey, loose, si
     // interpolate height between samples for a smooth ribbon
     const q=L.pts[clamp(n.i+(n.along>0?1:-1),0,L.pts.length-1)];const t=clamp(Math.abs(n.along)/.25,0,1);
     const wn=(noise(x*.42,z*.42)*.46+noise(x*1.5+9,z*1.5)*.20);
-    let w=p.w+wn,edge=lerp(1.5,2.6,smooth(-.2,.6,noise(p.s*.06+li*9,1.5*Math.sign(n.d))));
+    let w=p.w+wn,edge=lerp(.7,1.7,smooth(-.2,.6,noise(p.s*.06+li*9,1.5*Math.sign(n.d))));
     const ga=p.gap||q.gap;let y=p.gap===q.gap||(!p.gap&&!q.gap)?lerp(p.y,q.y,t):p.y;
     let c=p.cream,g=p.grey,l=p.loose;if(li===0){const m=.5+.5*fbm(x*.07+3,z*.07,3);c=clamp(c*1.5-m*.55,0,1)*(c>.02?1:0);g=clamp(g*1.5-(1-m)*.55,0,1)}
     if(p.gap){ // the void: lower everything around the flight path, with a broken natural floor
@@ -75,6 +75,8 @@ function trailAt(x,z,h0,hint){ // returns [height, trail, cream, grey, loose, si
     const b=p.bank;const cd=clamp(n.d,-w-.6,w+.6);let ys=y - b*cd;                                   // bank>0 (right turn): outside(left, d<0) is raised
     const out=-Math.sign(b)*cd;if(out>w*.35){const e=(out-w*.35)/(w*.65);ys+=Math.abs(b)*1.5*e*e*Math.min(1,1)}   // berm lip
     const cen=1-smooth(0,w,ad);ys+=-.05*Math.exp(-(((n.d-.15*Math.sin(p.s*.12))/.32)**2))+.018*fbm(x*.9,z*.9,3)+.03*noise(x*.22,z*.22);
+    // ridden-out ground: slab edges, braking bumps, a wandering rut. Calm just before a lip and where people land
+    if(p.s>22){let nr=99;for(const G of L.gaps)nr=Math.min(nr,p.s<G.s0?(G.s0-p.s)/8:p.s>G.s1?(p.s-G.s1)/9:0);const rq=smooth(.75,1.5,nr)*(li?.7:1)*(1-smooth(620,645,li?0:p.s));if(rq>0){const sl=noise(x*.75+3,z*.75)*2.6,si=Math.floor(sl);ys+=rq*((si+smooth(.62,.95,sl-si))*.042*smooth(-.1,.35,noise(x*.09+8,z*.09))+.042*fbm(x*1.15+5,z*1.15,2)+.024*Math.sin(p.s*4.4+noise(p.s*.3,2)*2)*smooth(.05,.4,noise(p.s*.045+li*7,6.2))-.06*Math.exp(-(((n.d-.55*noise(p.s*.11,3.3))/.17)**2)))}}
     if(li===0&&p.s<20.25){w=p.s<13.4?3.2:p.s<19.4?.95:Math.min(w,1.6+(p.s-19.4)*2);ys-=.55}          // timber deck covers this
     let e=smooth(w-.1,w+edge,ad);if(li===0)core=1-smooth(w-.2,w+1.4,ad);else e=Math.max(e,core);const lip=ys+(b!==0?0:0);
     const nat=h;if(li){const dh=Math.abs(ys-nat),ed=Math.max(edge,dh*(.85+.35*noise(x*.13,z*.13)));e=Math.max(core,Math.pow(smooth(w-.1,w+ed,ad),.8))}h=lerp(lip,nat,e);h+=Math.sin(Math.PI*clamp(e,0,1))*(fbm(x*.8,z*.8,3)*.34-.05);const pw=w*.70+.42*noise(x*.31+5,z*.31)+.20*noise(x*1.3,z*1.3+4);const tt=1-smooth(pw-.45,pw+.35,ad);
