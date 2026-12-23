@@ -9,5 +9,5 @@ export class Input{constructor(){this.k={};this.any=null;this.pad=false;this.on=
     i.trick=k.KeyJ||k.Digit1?'nohander':k.KeyK||k.Digit2?'can':k.KeyL||k.Digit3?'superman':null;
     const g=[...(navigator.getGamepads?.()||[])].find(x=>x&&x.connected);if(g){const b=n=>g.buttons[n]?.value||0,x=n=>Math.abs(g.axes[n]||0)>.14?g.axes[n]:0;const act=g.buttons.some(q=>q.pressed)||g.axes.slice(0,4).some(q=>Math.abs(q)>.3);if(act)this.pad=true;if(this.pad){const c=v=>Math.sign(v)*Math.abs(v)**1.35;if(x(0))i.steer=c(x(0));if(air){if(x(1)||x(3))i.pitch=c(Math.abs(x(3))>Math.abs(x(1))?x(3):x(1));if(x(2))i.spin=c(x(2));i.whip=i.steer}else{i.pedal=Math.max(i.pedal,b(7));i.brake=Math.max(i.brake,b(6))}if(b(0))i.preload=true;if(b(2))i.trick='nohander';if(b(3))i.trick='can';if(b(1))i.trick='superman'}
     }
-    return i}
+    this.touch?.read(i,air);return i}
 }

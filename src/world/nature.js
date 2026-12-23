@@ -1,15 +1,17 @@
 import * as THREE from 'three'; import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'; import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
-import {std,depthMat} from '../render/lighting.js'; import {height,normal,mask,aoAt} from './terrain.js'; import {REGION,DECK,nearest,clamp,smooth,lerp} from './course.js'; import {noise,fbm} from './noise.js'; import {makeShrubs} from './shrubs.js';
+import {std,depthMat,cascade} from '../render/lighting.js'; import {texture,bytes} from '../loader.js'; import {MOBILE} from '../tier.js'; import {height,normal,mask,aoAt} from './terrain.js'; import {REGION,DECK,nearest,clamp,smooth,lerp} from './course.js'; import {noise,fbm} from './noise.js'; import SW from '../shrubs.worker.js?worker';
+const grown=new Promise((ok,no)=>{const w=new SW();w.onmessage=e=>{w.terminate();const o={};for(const k in e.data){const {a,i,u}=e.data[k],g=new THREE.BufferGeometry();for(const n in a)g.setAttribute(n,new THREE.BufferAttribute(...a[n]));if(i)g.setIndex(new THREE.BufferAttribute(i,1));g.userData=u;o[k]=g}ok(o)};w.onerror=e=>no(new Error('shrubs '+e.message))});grown.catch(()=>{});
+const rest=()=>new Promise(k=>setTimeout(k));
 let seed=20191025;const R=()=>{seed=(seed+0x6D2B79F5)|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
-const T=async(u,srgb)=>{const t=await new THREE.TextureLoader().loadAsync('assets/'+u);t.flipY=false;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;if(srgb)t.colorSpace=THREE.SRGBColorSpace;return t};
+const T=(u,srgb)=>texture(u,srgb);
 export const GEO={};
 const FOLV={vpars:'attribute vec3 iTint;varying vec3 vTint;varying float vH,vR;uniform float uTime;',vbegin:`{vTint=iTint;float hh=max(0.,position.y);vH=position.y;vR=length(position.xz);
   #ifdef USE_INSTANCING
    vec3 ip=instanceMatrix[3].xyz;float ph=dot(ip.xz,vec2(.37,.61));float w=sin(uTime*2.1+ph)*.6+sin(uTime*5.3+ph*2.7+position.x*3.)*.4;transformed.xz+=vec2(.9,.5)*w*hh*hh*.014+vec2(.6,-.4)*sin(uTime*11.+position.y*9.+ph)*hh*.004;
   #endif
   }`};
-export async function buildNature(scene,course){
-  const g=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('assets/nature.glb');g.scene.updateMatrixWorld(true);g.scene.traverse(o=>{if(o.isMesh){const q=o.geometry;const n=new THREE.BufferGeometry();const P=new Float32Array(q.attributes.position.count*3),N=new Float32Array(P.length),U=new Float32Array(q.attributes.position.count*2);const v=new THREE.Vector3(),nm=new THREE.Matrix3().getNormalMatrix(o.matrixWorld);for(let i=0;i<q.attributes.position.count;i++){v.fromBufferAttribute(q.attributes.position,i).applyMatrix4(o.matrixWorld).toArray(P,i*3);v.fromBufferAttribute(q.attributes.normal,i).applyMatrix3(nm).normalize().toArray(N,i*3);U[i*2]=q.attributes.uv.getX(i);U[i*2+1]=q.attributes.uv.getY(i)}
+export async function buildNature(scene,course,onStep=()=>{}){
+  const g=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(await bytes('nature.glb'),'');g.scene.updateMatrixWorld(true);g.scene.traverse(o=>{if(o.isMesh){const q=o.geometry;const n=new THREE.BufferGeometry();const P=new Float32Array(q.attributes.position.count*3),N=new Float32Array(P.length),U=new Float32Array(q.attributes.position.count*2);const v=new THREE.Vector3(),nm=new THREE.Matrix3().getNormalMatrix(o.matrixWorld);for(let i=0;i<q.attributes.position.count;i++){v.fromBufferAttribute(q.attributes.position,i).applyMatrix4(o.matrixWorld).toArray(P,i*3);v.fromBufferAttribute(q.attributes.normal,i).applyMatrix3(nm).normalize().toArray(N,i*3);U[i*2]=q.attributes.uv.getX(i);U[i*2+1]=q.attributes.uv.getY(i)}
     n.setAttribute('position',new THREE.BufferAttribute(P,3));n.setAttribute('normal',new THREE.BufferAttribute(N,3));n.setAttribute('uv',new THREE.BufferAttribute(U,2));n.setIndex(q.index);n.computeBoundingBox();GEO[o.name||o.parent.name]=n}});
   // recentre foliage/rocks on their footprint
   for(const k in GEO){const b=(GEO[k.replace(/_L\d$/,'_L0')].userData.b??=GEO[k.replace(/_L\d$/,'_L0')].boundingBox.clone());GEO[k].userData.src=b}
@@ -17,7 +19,7 @@ export async function buildNature(scene,course){
   const rockMat={},folMat={};
   await Promise.all([...['b2','b3','b4','b6','bs','rk','st','face','br','dq'].map(async k=>{const [m,n,a]=await Promise.all([T(k+'_d.webp',1),T(k+'_n.webp'),T(k+'_r.webp')]);rockMat[k]=std({map:m,normalMap:n,roughnessMap:a,aoMap:a,roughness:1},{key:'rock',vpars:'attribute vec3 iTint;varying vec3 vTint;varying float vUp;',vbegin:'vTint=iTint;vUp=position.y;',fpars:'varying vec3 vTint;varying float vUp;',fcol:'{float l=dot(diffuseColor.rgb,vec3(.3,.59,.11));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(l),.55)*vTint;}'})}),
     ]);
-  makeShrubs(GEO);
+  Object.assign(GEO,await grown);
   const shrubV={vpars:FOLV.vpars+'varying vec2 vLf;',vbegin:FOLV.vbegin.replace('{vTint','{vLf=uv;vTint')};
   folMat.shrub=std({roughness:.68,side:THREE.DoubleSide},{key:'shrub',frough:'roughnessFactor=vLf.x<.2?.92:mix(.52,.82,fract(vLf.x*31.7));',defs:'#define TRANSLUCENT .55\n#define LOCAL_AO vLf.y\n',...shrubV,fpars:'varying vec3 vTint;varying float vH,vR;varying vec2 vLf;',fcol:'{float v=fract(vLf.x*7.13);vec3 lc=vTint*(.72+.62*v);vec3 wd=vec3(.150,.112,.082);vec3 c=vLf.x<-.5?vTint*(.16+1.1*vLf.y):vLf.x<.2?wd:vLf.x<.8?lc:vec3(.56,.385,.045)*(.75+.5*v);diffuseColor.rgb=c*mix(.55,1.05,vLf.y);}'});
   folMat.shrub.userData.depth=depthMat({key:'shrub',...shrubV},{side:THREE.DoubleSide});
@@ -42,12 +44,12 @@ export async function buildNature(scene,course){
   const jun=(x,z,k,o={})=>add('jun'+((R()*4)|0),x,z,k,JUN(),{upr:.95,sink:.02,...o});
   const deck=(x,z)=>z>-14.5&&z<13&&Math.abs(x)<5;
   // whole mountain
-  for(let z=REGION.z0+6;z<REGION.z0+REGION.h-6;z+=2.7)for(let x=REGION.x0+6;x<REGION.x0+REGION.w-6;x+=2.7){const X=x+(R()-.5)*2.6,Z=z+(R()-.5)*2.6;if(deck(X,Z))continue;const ax=Math.abs(X);if(ax>150&&R()<.45)continue;normal(X,Z,n,1);const sl=1-n.y;const c=clear(X,Z,.55);if(c<.1)continue;const low=smooth(-330,-560,Z);const hol=1-aoAt(X,Z);
+  for(let z=REGION.z0+6,row=0;z<REGION.z0+REGION.h-6;z+=2.7){if(++row%24===0){onStep(row*2.7/REGION.h);await rest()}for(let x=REGION.x0+6;x<REGION.x0+REGION.w-6;x+=2.7){const X=x+(R()-.5)*2.6,Z=z+(R()-.5)*2.6;if(deck(X,Z))continue;const ax=Math.abs(X);if(ax>150&&R()<.45)continue;normal(X,Z,n,1);const sl=1-n.y;const c=clear(X,Z,.55);if(c<.1)continue;const low=smooth(-330,-560,Z);const hol=1-aoAt(X,Z);
     const d=(.17+.52*low+.28*smooth(.12,.35,hol))*smooth(-.45,.35,fbm(X*.021,Z*.021,3))*smooth(.34,.16,sl)*1.5;if(R()<d){bush(X,Z,1+.25*low);if(R()<.35)add('gr',X+R()-.5,Z+R()-.5,.8+R()*.8,STRAW(),{sink:.02})}
     else if(R()<.012*smooth(.4,.1,sl)*smooth(-.1,.4,fbm(X*.009+3,Z*.009,2))&&c>2.5)jun(X,Z,.7+R()*.75);
     else if(R()<.018+.05*smooth(.1,.4,hol)){const k=.25+R()*R()*1.1;if(c>k*1.2)add(pick(['b3','b4','b6','b2']),X,Z,k,rockTint(X,Z),{sink:.26,tumble:.6,upr:.35})}
     else if(R()<.10+.22*smooth(.14,.4,sl)){const kk=1+(R()*4|0);for(let q=0;q<kk;q++){const xx=X+(R()-.5)*2.2,zz=Z+(R()-.5)*2.2;if(clear(xx,zz,.2)>.1)add('sh'+((R()*8)|0),xx,zz,.10+R()**3*.75,shTint(xx,zz),{sink:.34,tumble:.8,vary:.5,upr:.1})}}
-    else if(R()<.05)add(pick(['bsa','bsb','rka','rkd']),X,Z,.6+R()*1.3,rockTint(X,Z),{sink:.25,tumble:.8,upr:.2})}
+    else if(R()<.05)add(pick(['bsa','bsb','rka','rkd']),X,Z,.6+R()*1.3,rockTint(X,Z),{sink:.25,tumble:.8,upr:.2})}}
   // trail margins: rubble, crumbled edges, tufts
   for(const L of course.lines)for(let i=0;i<L.pts.length;i++){const P=L.pts[i];if(L.id==='main'&&P.s>700)continue;const lo=P.loose,fin=P.s>650&&L.id==='main'?.25:1;const at=(d)=>[P.x-P.tz*d+(R()-.5)*.25,P.z+P.tx*d+(R()-.5)*.25];const ok=(x,z,r)=>!deck(x,z)&&clear(x,z,r)>-.05;
     for(const sd of [-1,1]){const cl2=smooth(-.35,.3,noise(P.s*.17+sd*31,8.1));const cl=.35+.65*smooth(-.25,.35,noise(P.s*.11+sd*7,3.3));
@@ -69,12 +71,12 @@ export async function buildNature(scene,course){
   return{update,SP,total,add:(...x)=>add(...x)};
 }
 export function buckets(scene,SP){
-  const CELL=24;let tot=0;for(const k in SP){const S=SP[k];S.list.forEach((e,i)=>{const c=Math.floor(e.x/CELL)+','+Math.floor(e.z/CELL);(S.cell.get(c)||S.cell.set(c,[]).get(c)).push(i)});tot+=S.list.length;const NL=S.d.length;S.im=S.d.map((D,l)=>{const A=Math.PI*D*D;const cap=Math.min(S.list.length,l===NL-1?5200:Math.ceil(120+A*.25));const im=new THREE.InstancedMesh(GEO[`${S.n}_L${l}`].clone(),S.mat,Math.max(1,cap));im.cap=cap;im.count=0;im.frustumCulled=false;im.castShadow=!(S.o.noShadowFar&&l>0);im.receiveShadow=true;if(S.mat.userData.depth)im.customDepthMaterial=S.mat.userData.depth;const t=new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1,cap)*3),3);t.setUsage(THREE.DynamicDrawUsage);im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);im.geometry.setAttribute('iTint',t);im.tint=t;scene.add(im);return im})}
+  const CELL=24;let tot=0;for(const k in SP){const S=SP[k];S.list.forEach((e,i)=>{const c=Math.floor(e.x/CELL)+','+Math.floor(e.z/CELL);(S.cell.get(c)||S.cell.set(c,[]).get(c)).push(i)});tot+=S.list.length;const NL=S.d.length;if(MOBILE)S.d=S.d.map(x=>x*.6);S.im=S.d.map((D,l)=>{const A=Math.PI*D*D;const cap=Math.min(S.list.length,l===NL-1?5200:Math.ceil(120+A*.25));const im=new THREE.InstancedMesh(GEO[`${S.n}_L${l}`].clone(),S.mat,Math.max(1,cap));im.cap=cap;im.count=0;im.frustumCulled=false;im.castShadow=!(S.o.noShadowFar&&l>0)&&!(MOBILE&&l>0);im.receiveShadow=true;if(l>0){const from=S.d[l-1]*.8;im.onBeforeShadow=(a,b,c,sc)=>{im.keep=im.count;if(from>[16,75,400][cascade(sc)])im.count=0};im.onAfterShadow=()=>{im.count=im.keep}}if(S.mat.userData.depth)im.customDepthMaterial=S.mat.userData.depth;const t=new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1,cap)*3),3);t.setUsage(THREE.DynamicDrawUsage);im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);im.geometry.setAttribute('iTint',t);im.tint=t;scene.add(im);return im})}
   const last=new THREE.Vector3(1e9,0,0),lf=new THREE.Vector3();const f=new THREE.Vector3();
   const update=(cam,force)=>{cam.getWorldDirection(f);if(!force&&last.distanceToSquared(cam.position)<1.4&&lf.dot(f)>.985)return;last.copy(cam.position);lf.copy(f);const cx=cam.position.x,cy=cam.position.y,cz=cam.position.z;
     for(const k in SP){const S=SP[k],mx=S.d.at(-1),NL=S.d.length;const n=[0,0,0,0];const c0=Math.floor((cx-mx)/CELL),c1=Math.floor((cx+mx)/CELL),d0=Math.floor((cz-mx)/CELL),d1=Math.floor((cz+mx)/CELL);
       for(let j=d0;j<=d1;j++)for(let i=c0;i<=c1;i++){const c=S.cell.get(i+','+j);if(!c)continue;const ccx=(i+.5)*CELL-cx,ccz=(j+.5)*CELL-cz,cd=Math.hypot(ccx,ccz);if(cd>50&&(ccx*f.x+ccz*f.z)<-10)continue;
-        for(const id of c){const e=S.list[id],dx=e.x-cx,dy=e.y-cy,dz=e.z-cz,d=Math.sqrt(dx*dx+dy*dy+dz*dz);if(d>mx)continue;if(d>30&&dx*f.x+dy*f.y+dz*f.z<d*.18)continue;const z=d/Math.sqrt(Math.max(.25,Math.min(e.r,3)/.6));const l=z<S.d[0]?0:z<S.d[1]?1:NL<4||z<S.d[2]?2:3;const im=S.im[l];if(n[l]>=im.cap)continue;const o=n[l]++*16;im.instanceMatrix.array.set(e.m,o);const fd=smooth(mx,mx*.8,d);if(fd<1)for(let q=0;q<12;q++)if(q%4<3)im.instanceMatrix.array[o+q]*=fd;im.tint.array.set(e.t,(n[l]-1)*3)}}
+        for(const id of c){const e=S.list[id],dx=e.x-cx,dy=e.y-cy,dz=e.z-cz,d=Math.sqrt(dx*dx+dy*dy+dz*dz);if(d>mx)continue;if(d>30&&dx*f.x+dy*f.y+dz*f.z<d*.18)continue;const z=d/Math.sqrt(Math.max(.25,Math.min(e.r,3)/.6));const l=!MOBILE&&z<S.d[0]?0:z<S.d[1]?1:NL<4||z<S.d[2]?2:3;const im=S.im[l];if(n[l]>=im.cap)continue;const o=n[l]++*16;im.instanceMatrix.array.set(e.m,o);const fd=smooth(mx,mx*.8,d);if(fd<1)for(let q=0;q<12;q++)if(q%4<3)im.instanceMatrix.array[o+q]*=fd;im.tint.array.set(e.t,(n[l]-1)*3)}}
       S.im.forEach((im,l)=>{im.count=n[l];im.visible=n[l]>0;im.instanceMatrix.clearUpdateRanges();im.instanceMatrix.addUpdateRange(0,n[l]*16);im.instanceMatrix.needsUpdate=true;im.tint.clearUpdateRanges();im.tint.addUpdateRange(0,n[l]*3);im.tint.needsUpdate=true})}};
   return{update,total:tot};
 }

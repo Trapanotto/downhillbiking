@@ -1,11 +1,11 @@
-import * as THREE from 'three'; import {std,G} from '../render/lighting.js';
+import * as THREE from 'three'; import {std,G,KEEP_A} from '../render/lighting.js';
 // Crash blood: droplets fly as short streaks, and where one lands it leaves a stain that follows the ground,
 // wet at first, then drying dark. Stains stay on the hill for the rest of the session, oldest replaced first.
 const DN=260,SN=360,P='float bh(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}\n';
 export class Blood{constructor(scene,w){this.w=w;this.i=0;this.j=0;this.t=0;this.live=0;this.d=[...Array(DN)].map(()=>({l:0}));
     const g=new THREE.PlaneGeometry(1,1,4,4);g.rotateX(-Math.PI/2);this.sb=new THREE.InstancedBufferAttribute(new Float32Array(SN*4),4);g.setAttribute('iB',this.sb);
     // position and orientation are per vertex, so a stain bends over the ground instead of floating
-    const m=std({color:0xffffff,transparent:true,depthWrite:false,roughness:.3,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3},{key:'blood',uniforms:{uTime:G.uTime},vpars:'attribute vec4 iB;varying vec4 vB;varying vec2 vQ;',vbegin:'vB=iB;vQ=position.xz*2.;',
+    const m=std({color:0xffffff,transparent:true,...KEEP_A,depthWrite:false,roughness:.3,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3},{key:'blood',uniforms:{uTime:G.uTime},vpars:'attribute vec4 iB;varying vec4 vB;varying vec2 vQ;',vbegin:'vB=iB;vQ=position.xz*2.;',
       fpars:'uniform float uTime;varying vec4 vB;varying vec2 vQ;'+P+'float bn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(bh(i),bh(i+vec2(1,0)),f.x),mix(bh(i+vec2(0,1)),bh(i+vec2(1,1)),f.x),f.y);}',
       fcol:`{float an=atan(vQ.y,vQ.x),r=length(vQ);float ed=.40+.20*bn(vec2(cos(an),sin(an))*2.2+vB.x*31.)+.26*pow(bn(vec2(cos(an),sin(an))*6.5+vB.x*77.),3.);float a=1.-smoothstep(ed-.07,ed,r);
         for(int i=0;i<5;i++){float k=float(i)+vB.x*50.;vec2 c=vec2(cos(k*2.4),sin(k*2.4))*(.55+.36*bh(vec2(k,3.)));a=max(a,1.-smoothstep(.02,.03+.055*bh(vec2(k,7.)),length(vQ-c)));}

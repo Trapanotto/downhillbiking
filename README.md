@@ -1,6 +1,6 @@
 # Trapanotto Downhill Biking
 
-**Play it in the browser: https://trapanotto.github.io/downhillbiking/** (about 78 MB to load; needs a keyboard or gamepad and a dedicated graphics card)
+**Play it in the browser: https://trapanotto.github.io/downhillbiking/** (about 52 MB to load, 22 MB on phones; keyboard, gamepad or touch, and a dedicated graphics card on a computer)
 
 A first-person downhill mountain-bike run: one judged descent off a desert ridge (the event in the game is called Redline Ridge), about 65 seconds if you keep it upright, with three alternate lines.
 
@@ -20,7 +20,9 @@ To run it offline, build it once (see below), then double-click `Play Trapanotto
 
 Gamepad: left stick steers, triggers pedal and brake, A preloads, right stick flips and spins, X / Y / B are the tricks. A or Start begins a run, Start pauses, Back returns to the gate. The settings themselves need mouse or keyboard.
 
-Quality and riding help are in the pause menu. Help backs up what you do: it steadies your speed only while you pedal or brake, and holds the line only while you are steering. Popping off the lip gives you more help in the air.
+On a phone or tablet: the left thumb steers (and flips and spins in the air), Pop, Brake and Trick are buttons, pedalling is automatic. Phones load smaller textures and a simpler picture; add `?mobile=1` to the address to see it on a computer.
+
+Quality and riding help are in the pause menu. Help backs up what you do: it steadies your speed only while you pedal or brake, and keeps the bike level in the air. It never steers for you. Popping off the lip gives you more help in the air.
 
 ## Work on it
 
@@ -34,6 +36,7 @@ Quality and riding help are in the pause menu. Help backs up what you do: it ste
     node tools/respawn.mjs            # restart point rules
     node tools/pad.mjs                # simulated gamepad on the built game
     node tools/tricks.mjs             # every trick off every jump
+    node tools/pack-assets.mjs        # after changing textures or terrain: phone versions and download sizes
     npx vite build                    # refresh what the launcher plays
 
 `src/world/course.js` is the course itself: plan, slopes, jumps and alternate lines.

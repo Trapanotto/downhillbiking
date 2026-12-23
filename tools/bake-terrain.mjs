@@ -1,10 +1,10 @@
 // Bakes all terrain: macro shape -> droplet erosion -> trail carving -> sun visibility + AO. Multi-threaded.
 import {Worker,isMainThread,workerData,parentPort} from 'node:worker_threads'; import os from 'node:os'; import fs from 'node:fs'; import zlib from 'node:zlib';
-import {buildCourse,nearest,REGION,MID,FAR,SUN,START_Y,lerp,clamp,smooth} from '../src/world/course.js'; import {noise,fbm,ridged} from '../src/world/noise.js';
+import {buildCourse,nearest,REGION,MID,FAR,SUN,START_Y,lerp,clamp,smooth} from '../src/world/course.js'; import {noise,fbm,ridged} from '../src/world/noise.js'; import {pack,HQ,AQ} from '../src/world/codec.js';
 const D=Math.PI/180, C=buildCourse(), main=C.main;
 const MG={x0:REGION.x0-32,z0:REGION.z0-32,res:1,nx:REGION.w+65,nz:REGION.h+65};
 const NX=REGION.w/REGION.res,NZ=REGION.h/REGION.res, LX=REGION.w*2,LZ=REGION.h*2;
-const gzJobs=[];const gz=(f,b)=>gzJobs.push(new Promise(ok=>zlib.gzip(Buffer.from(b.buffer,b.byteOffset,b.byteLength),{level:6},(e,o)=>{fs.writeFileSync("public/assets/"+f,o);ok()})));
+const gzJobs=[];const gz=(f,b)=>gzJobs.push(new Promise(ok=>zlib.gzip(Buffer.from(b.buffer,b.byteOffset,b.byteLength),{level:9},(e,o)=>{fs.writeFileSync("public/assets/"+f,o);ok()})));
 // ---- macro -------------------------------------------------------------
 const zMean=[];{const P=main.pts;for(let z=120;z>=-1000;z-=4){let w=0,s=0;for(let i=0;i<P.length;i+=8){const k=Math.exp(-(((P[i].z-z)/26)**2));w+=k;s+=k*P[i].ys}zMean.push(w>1e-6?s/w:null)}
   let l=zMean.find(v=>v!==null);for(let i=0;i<zMean.length;i++){if(zMean[i]===null)zMean[i]=l;l=zMean[i]}
@@ -66,6 +66,8 @@ function trailAt(x,z,h0,hint){ // returns [height, trail, cream, grey, loose, si
     const q=L.pts[clamp(n.i+(n.along>0?1:-1),0,L.pts.length-1)];const t=clamp(Math.abs(n.along)/.25,0,1);
     const wn=(noise(x*.42,z*.42)*.46+noise(x*1.5+9,z*1.5)*.20);
     let w=p.w+wn,edge=lerp(.7,1.7,smooth(-.2,.6,noise(p.s*.06+li*9,1.5*Math.sign(n.d))));
+    if(li){const q=smooth(0,7,Math.min(p.s,L.length-p.s));w*=lerp(.5,1,q);edge*=lerp(.5,1,q)} // side lines peel off from inside the main trail
+
     const ga=p.gap||q.gap;let y=p.gap===q.gap||(!p.gap&&!q.gap)?lerp(p.y,q.y,t):p.y;
     let c=p.cream,g=p.grey,l=p.loose;if(li===0){const m=.5+.5*fbm(x*.07+3,z*.07,3);c=clamp(c*1.5-m*.55,0,1)*(c>.02?1:0);g=clamp(g*1.5-(1-m)*.55,0,1)}
     if(p.gap){ // the void: lower everything around the flight path, with a broken natural floor
@@ -79,7 +81,8 @@ function trailAt(x,z,h0,hint){ // returns [height, trail, cream, grey, loose, si
     if(p.s>22){let nr=99;for(const G of L.gaps)nr=Math.min(nr,p.s<G.s0?(G.s0-p.s)/8:p.s>G.s1?(p.s-G.s1)/9:0);const rq=smooth(.75,1.5,nr)*(li?.7:1)*(1-smooth(620,645,li?0:p.s));if(rq>0){const sl=noise(x*.75+3,z*.75)*2.6,si=Math.floor(sl);ys+=rq*((si+smooth(.62,.95,sl-si))*.042*smooth(-.1,.35,noise(x*.09+8,z*.09))+.042*fbm(x*1.15+5,z*1.15,2)+.024*Math.sin(p.s*4.4+noise(p.s*.3,2)*2)*smooth(.05,.4,noise(p.s*.045+li*7,6.2))-.06*Math.exp(-(((n.d-.55*noise(p.s*.11,3.3))/.17)**2)))}}
     if(li===0&&p.s<20.25){w=p.s<13.4?3.2:p.s<19.4?.95:Math.min(w,1.6+(p.s-19.4)*2);ys-=.55}          // timber deck covers this
     let e=smooth(w-.1,w+edge,ad);if(li===0)core=1-smooth(w-.2,w+1.4,ad);else e=Math.max(e,core);const lip=ys+(b!==0?0:0);
-    const nat=h;if(li){const dh=Math.abs(ys-nat),ed=Math.max(edge,dh*(.85+.35*noise(x*.13,z*.13)));e=Math.max(core,Math.pow(smooth(w-.1,w+ed,ad),.8))}h=lerp(lip,nat,e);h+=Math.sin(Math.PI*clamp(e,0,1))*(fbm(x*.8,z*.8,3)*.34-.05);const pw=w*.70+.42*noise(x*.31+5,z*.31)+.20*noise(x*1.3,z*1.3+4);const tt=1-smooth(pw-.45,pw+.35,ad);
+    const nat=h;if(li){const dh=Math.abs(ys-nat),en=smooth(0,14,Math.min(p.s,L.length-p.s))*L.gaps.reduce((m,G)=>Math.min(m,lerp(.12,1,smooth(0,12,p.s<G.s0?G.s0-p.s:p.s-G.s1))),1),ed=Math.max(edge,Math.min(16.5,dh*(.85+.35*noise(x*.13,z*.13)))*en); // fill grows in from the junction and always ends before the cut-off
+      e=Math.max(core,Math.pow(smooth(w-.1,w+ed,ad),.8))}h=lerp(lip,nat,e);h+=Math.sin(Math.PI*clamp(e,0,1))*(fbm(x*.8,z*.8,3)*.34-.05);const pw=w*.70+.42*noise(x*.31+5,z*.31)+.20*noise(x*1.3,z*1.3+4);const tt=1-smooth(pw-.45,pw+.35,ad);
     if(tt>tr){tr=tt;}cr=Math.max(cr,c*(1-e));gr=Math.max(gr,g*(1-e));lo=lerp(lo,l,1-e);if(ad<Math.abs(sd))sd=n.d;
   }
   return [h,tr,cr,gr,lo,sd]}
@@ -126,12 +129,15 @@ if(!isMainThread){ const W=workerData;const {S}=W;
   // push the near result down into the mid map so distant LODs and lighting agree
   {const r=MID.size/MID.n;for(let j=0;j<MID.n;j++)for(let i=0;i<MID.n;i++){const x=MID.x0+(i+.5)*r,z=MID.z0+(j+.5)*r;if(x>REGION.x0+1&&x<REGION.x0+REGION.w-2&&z>REGION.z0+1&&z<REGION.z0+REGION.h-2)MH[j*MID.n+i]=H[Math.round((z-REGION.z0)*4)*NX+Math.round((x-REGION.x0)*4)]}
    const q=FAR.size/FAR.n,m=q/r;for(let j=0;j<FAR.n;j++)for(let i=0;i<FAR.n;i++){const x=FAR.x0+i*q,z=FAR.z0+j*q;const a=Math.round((x-MID.x0)/r),b=Math.round((z-MID.z0)/r);if(a>=0&&b>=0&&a+m<=MID.n&&b+m<=MID.n){let s=0;for(let v=0;v<m;v+=2)for(let u=0;u<m;u+=2)s+=MH[(b+v)*MID.n+a+u];FH[j*FAR.n+i]=s/((m/2)**2)}}}
-  await run('light',LZ);log('light near');if(!near){await run('lightM',MID.n);await run('lightF',FAR.n)}log('light mid/far');
+  await run('light',LZ);log('light near');if(!near){await run('lightM',MID.n)}log('light mid/far');
   ws.forEach(w=>w.terminate());
-  const enc=(H,nx,nz,q)=>{const o=new Int16Array(nx*nz);let p=0;let clip=0;for(let j=0;j<nz;j++){for(let i=0;i<nx;i++){const v=Math.round(H[j*nx+i]*q);let d;if(i===0){d=j===0?v:v-Math.round(H[(j-1)*nx]*q)}else d=v-p;if(d>32767||d<-32768)clip++;o[j*nx+i]=d;p=v}}if(clip)console.log('CLIP',clip);return o};
-  const u8=b=>new Uint8Array(b);
-  gz('near_h.bin.gz',enc(H,NX,NZ,500));if(!near){gz('mid_h.bin.gz',enc(MH,MID.n,MID.n,100));gz('far_h.bin.gz',enc(FH,FAR.n,FAR.n,20))}
-  gz('near_k.bin.gz',u8(S.K));gz('near_a.bin.gz',u8(S.A));if(!near){gz('mid_a.bin.gz',u8(S.MA));gz('far_a.bin.gz',u8(S.FA))}gz('near_d.bin.gz',new Int8Array(new Float32Array(S.D).map(v=>v*14)));await Promise.all(gzJobs);log("written");if(!process.env.PREV)process.exit(0);
+  const enc=(H,nx,nz,q)=>pack(Int32Array.from(H,v=>Math.round(v*q)),nx,nz),u8=b=>new Uint8Array(b);
+  const encA=(A,nx,nz)=>pack(Uint8Array.from(A,v=>Math.round(v/AQ)),nx,nz,2,false);
+  // phones get the middle and far distance at half resolution
+  const half=(A,n,ch=1)=>{const h=n/2,o=new Float32Array(h*h*ch);for(let j=0;j<h;j++)for(let i=0;i<h;i++)for(let c=0;c<ch;c++){const k=(2*j*n+2*i)*ch+c;o[(j*h+i)*ch+c]=(A[k]+A[k+ch]+A[k+n*ch]+A[k+n*ch+ch])/4}return o};
+  fs.mkdirSync('public/assets/m',{recursive:true});gz('near_h.bin.gz',enc(H,NX,NZ,HQ.near));gz('near_a.bin.gz',encA(u8(S.A),LX,LZ));
+  if(!near){for(const [n,G,h] of [['mid',MID,MH],['far',FAR,FH]]){gz(n+'_h.bin.gz',enc(h,G.n,G.n,HQ[n]));gz('m/'+n+'_h.bin.gz',enc(half(h,G.n),G.n/2,G.n/2,HQ[n]))}const l=u8(S.MA),n=MID.n;gz('mid_a.bin.gz',encA(l,n,n));gz('m/mid_a.bin.gz',encA(half(l,n,2),n/2,n/2))}
+  gz('near_k.bin.gz',u8(S.K));gz('near_d.bin.gz',new Int8Array(new Float32Array(S.D).map(v=>v*14)));await Promise.all(gzJobs);log("written");if(!process.env.PREV)process.exit(0);
   let a=1e9,b=-1e9;for(const v of H){if(v<a)a=v;if(v>b)b=v}console.log('near range',a.toFixed(1),b.toFixed(1),fs.readdirSync('public/assets').filter(f=>/gz$/.test(f)).map(f=>f+' '+(fs.statSync('public/assets/'+f).size/1e6).toFixed(1)).join('  '));
   // quick hillshade for review
   const sharp=(await import('sharp')).default;const shade=async(H,nx,nz,r,A,am,f,w)=>{const o=Buffer.alloc(nx*nz*3);for(let j=1;j<nz-1;j++)for(let i=1;i<nx-1;i++){const k=j*nx+i;let X=(H[k-1]-H[k+1])/(2*r),Z=(H[k-nx]-H[k+nx])/(2*r);const l=Math.hypot(X,Z,1);let s=Math.max(0,(X*SUN[0]+SUN[1]+Z*SUN[2])/l);const q=((j/am|0)*(nx/am)+(i/am|0))*2;s=s*Math.min(1,Math.max(0,(A[q]/255*2-1)))*.85+.25*A[q+1]/255;const tr=am===2?u8(S.K)[((j>>1)*LX+(i>>1))*4]/255:0;o[k*3]=Math.min(255,s*255);o[k*3+1]=Math.min(255,s*(225-tr*50));o[k*3+2]=Math.min(255,s*(195-tr*110))}await sharp(o,{raw:{width:nx,height:nz,channels:3}}).resize(w).toFile(f)};

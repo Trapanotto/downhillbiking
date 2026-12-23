@@ -40,9 +40,7 @@ export class Bike{
     this.hold=inp.preload?(this.hold||0)+dt:0;
     // body as active damper on terrain: pumping gives a little drive on the backside of rolls
     this.brk+=((inp.brake||0)-this.brk)*Math.min(1,dt*14);this.ped+=((inp.pedal||0)-this.ped)*Math.min(1,dt*6);
-    this.steer+=((inp.steer||0)-this.steer)*Math.min(1,dt*(on?9:7));
-    // help follows the player: line-holding fades once nobody has steered for a while
-    this.idle=Math.abs(inp.steer||0)>.05?0:(this.idle||0)+dt;const hold=1-.85*smooth(2.2,4.2,this.idle);
+    this.steer+=((inp.steer||0)-this.steer)*Math.min(1,dt*(!on?7:Math.abs(inp.steer||0)>Math.abs(this.steer)?6.5:12));
     if(on){ // ================= GROUND
       const f=t1.copy(fw).addScaledVector(n,-fw.dot(n)).normalize(),l=a.crossVectors(f,n).normalize(); // l = right
       const vf=v.dot(f),vl=v.dot(l),Nn=Math.max(sumN,0),mu=1.05*(this.w.grip?this.w.grip(this.p.x,this.p.z):1);
@@ -50,16 +48,14 @@ export class Bike{
       if(this.ped>0&&vf<13)drive+=this.ped*Math.min(360,820/Math.max(vf,1.6))*(1-smooth(10,13,vf));
       let br=this.brk*Math.min(Fm*.78,900);if(vf<.6)br*=Math.max(0,vf/.6);drive-=br*Math.sign(vf)+vf*this.load*5.6+.42*vf*Math.abs(vf);
       const tot=Math.hypot(Fl,drive);if(tot>Fm&&tot>0){const lim=Math.max(.35,Fm/tot);Fl*=lim;this.slip=lerp(this.slip,clamp(Math.abs(vl)*.6,0,1),.2)}else this.slip*=.92;
-      if(this.line.id==='main'&&N.p.s<21&&this.assist>0){const sx=-N.p.tz,sz=N.p.tx,vl=v.x*sx+v.z*sz,a=clamp(-N.d*5-vl*3.2,-7,7)*Math.min(1,this.assist)*MASS;F.x+=sx*a;F.z+=sz*a} // the ramp off the deck is only two metres wide
       {const G=this.line.gaps?.find(g=>g.s0>N.p.s);if(G&&vf>3){const d=G.s0-N.p.s;if(d<30&&this.assist>0){const need=G.need??=needSpeed(this.line,G,2.6)+.35;const w=this.assist*smooth(30,18,d);const lo=need+.35-vf,hi=vf-(need+1.7);if(lo>0)F.addScaledVector(f,this.ped*MASS*w*(Math.min(6.5,lo*4)+Math.max(0,f.y)*g*.9));if(hi>0)F.addScaledVector(f,-(this.brk>.1?1:.35*(1-this.ped*.7))*MASS*w*Math.min(6.5,hi*4.2));}}}
       if(this.brk>.7&&vf>4)this.slip=Math.max(this.slip,.5*this.brk);
       F.addScaledVector(f,drive).addScaledVector(l,Fl);
       if(sp<.5&&this.brk>.3){v.multiplyScalar(1-Math.min(1,dt*12))}
       // steering: yaw rate limited by available grip
-      const A=this.assist;const ghead=Math.atan2(-fw.x,-fw.z),look=this.line.pts[Math.min(this.line.pts.length-1,N.i+Math.round((2.2+vf*.42)*4))],free=1-Math.min(1,Math.abs(this.steer)*1.5);
-      const aim=Math.atan2(-(look.x-this.p.x),-(look.z-this.p.z));const wrap=x=>Math.atan2(Math.sin(x),Math.cos(x));const S=clamp(this.steer,-1,1),lh=Math.atan2(-look.tx,-look.tz);const along=lerp(.62,.40,smooth(5,13,vf));let er=wrap(aim-ghead);const es=wrap(lh-S*along-ghead);er=lerp(er,es,Math.min(1,Math.abs(S)*1.15));
-      const off=Math.max(0,N.dist-N.p.w-1.5);const k=A*(1-smooth(0,3.5,off));const maxR=Math.min(2.6,mu*Math.max(.5,Math.min(this.load,2.2))*g*.95/Math.max(vf,2.2));
-      const kk=Math.max(k*(.55+.35*free)*hold,Math.abs(S)*.95);let r=clamp(er*3.6,-2.2,2.2)*kk*smooth(.4,2.6,vf)-S*maxR*.12;r=clamp(r,-maxR*1.15,maxR*1.15);this.yawR=r;
+      // nothing here knows where the trail goes: the bike turns when the rider steers, and only then
+      const A=this.assist,S=clamp(this.steer,-1,1),maxR=Math.min(2.4,mu*Math.max(.5,Math.min(this.load,2.2))*g*.95/Math.max(vf,2.2));
+      const r=-S*maxR*lerp(.72,.86,S*S)*smooth(.3,2.2,vf);this.yawR=r;
       const yr=this.o.dot(n);const ty=(r-yr)*26;
       // lean into the turn, stand square to the slope otherwise
       const la=clamp(Math.atan2(r*vf,g*Math.max(.6,this.load)),-.75,.75);this.lean=lerp(this.lean,la,Math.min(1,dt*7));
@@ -81,9 +77,9 @@ export class Bike{
       let tp=0,ty=0,tr=0;const act=Math.abs(pi)>.05,acy=Math.abs(yi)>.05;
       if(act)tp=(pi*6.4*hold-wp)*5.2; if(acy)ty=(-yi*5.3*hold-wy)*4.6;
       const L=this.predict();
-      {const G=this.line.gaps?.find(g=>N.p.s>g.s0-1&&N.p.s<g.s1);if(G&&L.t<2.5){const ls=N.p.s+Math.hypot(L.p.x-this.p.x,L.p.z-this.p.z),sh=G.s1+1.4-ls;if(sh>0&&sh<6){const k=aid*Math.min(1.3,this.assist)*Math.min(1,sh);v.addScaledVector(t1.set(N.p.tx,0,N.p.tz),k*2.6*dt);v.y+=k*2.0*dt}}
+      {const G=this.line.gaps?.find(g=>N.p.s>g.s0-1&&N.p.s<g.s1);if(G&&L.t<2.5){const ls=N.p.s+Math.hypot(L.p.x-this.p.x,L.p.z-this.p.z),sh=G.s1+1.4-ls;if(sh>0&&sh<6){const k=aid*Math.min(1.3,this.assist)*Math.min(1,sh);v.addScaledVector(t1.set(this.v.x,0,this.v.z).normalize(),k*2.6*dt);v.y+=k*2.0*dt}}
         // popped too hard: settle back onto the downslope instead of sailing out to the flat
-        const O=this.line.gaps?.find(g=>N.p.s>g.s0-1&&N.p.s<g.s1+14);if(O&&L.t<3&&L.t>.12){if(O.le===undefined){const P=this.line.pts;let i=Math.round((O.s1+3)/.25);while(i<P.length-5&&P[i].y-P[i+4].y>.38&&i*.25<O.s1+22)i++;O.le=i*.25}const ls=N.p.s+Math.hypot(L.p.x-this.p.x,L.p.z-this.p.z),ov=ls-(O.le-3.5);if(ov>0){const k=aid*Math.min(1.3,this.assist)*Math.min(1,ov*.35);v.addScaledVector(t1.set(N.p.tx,0,N.p.tz),-k*3.2*dt);v.y-=k*3.4*dt}}}
+        const O=this.line.gaps?.find(g=>N.p.s>g.s0-1&&N.p.s<g.s1+14);if(O&&L.t<3&&L.t>.12){if(O.le===undefined){const P=this.line.pts;let i=Math.round((O.s1+3)/.25);while(i<P.length-5&&P[i].y-P[i+4].y>.38&&i*.25<O.s1+22)i++;O.le=i*.25}const ls=N.p.s+Math.hypot(L.p.x-this.p.x,L.p.z-this.p.z),ov=ls-(O.le-3.5);if(ov>0){const k=aid*Math.min(1.3,this.assist)*Math.min(1,ov*.35);v.addScaledVector(t1.set(this.v.x,0,this.v.z).normalize(),-k*3.2*dt);v.y-=k*3.4*dt}}}
       if(!act||!acy){ // light self-righting toward the landing slope
         const ln=c.copy(L.n).lerp(UP,.12).normalize();const vh=b.copy(this.v);const lf=ax.copy(vh).addScaledVector(ln,-vh.dot(ln)).normalize();
         const soon=1-smooth(.15,1.1,L.t);const k=this.assist*(8+26*soon),d=3.2+4.5*soon;
@@ -93,8 +89,8 @@ export class Bike{
         const rl=-(inp.whip||0)*.75;const rx=ln.clone().multiplyScalar(Math.cos(rl)).addScaledVector(rt,Math.sin(rl));const e=Math.atan2(up.clone().cross(rx).dot(fw),up.dot(rx));if(up.dot(ln)>-.1)tr=e*k-wr*d;else tr=-wr*3;}
       else tr=-wr*4;
       this.o.addScaledVector(rt,tp*dt).addScaledVector(up,ty*dt).addScaledVector(fw,tr*dt);
-      // small mid-air line correction
-      const pt=this.line.pts[clamp(N.i+4,0,this.line.pts.length-1)];const rx=-pt.tz,rz=pt.tx;const lat=(L.p.x-pt.x)*rx+(L.p.z-pt.z)*rz;void lat;const vlat=v.x*rx+v.z*rz;const want=clamp(-N.d*1.1,-2.4,2.4)*(1-.5*Math.abs(this.steer))+this.steer*1.2,ac=clamp((want-vlat)*2.2,-3.2,3.2)*Math.min(1.2,this.assist)*hold;v.x+=rx*ac*dt;v.z+=rz*ac*dt;
+      // a little body english: the rider can drift the bike sideways, but only by asking
+      const pt=this.line.pts[clamp(N.i+4,0,this.line.pts.length-1)];const rx=-pt.tz,rz=pt.tx;const ac=this.steer*2.6*hold;v.x+=rx*ac*dt;v.z+=rz*ac*dt;
       // tricks
       if(inp.trick&&(!this.trick||this.trick===inp.trick)){this.trick=inp.trick;this.trickAmt=Math.min(1,this.trickAmt+dt*4.2)}else{this.trickAmt=Math.max(0,this.trickAmt-dt*4.8);}
       this.trickHold=(this.trickHold||0)+(this.trickAmt>.8?dt:0);if(this.trick&&this.trickAmt===0){if(this.trickHold>.05)this.tricksDone.push({id:this.trick,h:this.trickHold});this.trick=null;this.trickHold=0}
@@ -125,10 +121,12 @@ export function respawn(course,b,chk,line=b.line.id){
   if(line!==b.line.id)chk=b.line.id==='main'?(course.lines.find(l=>l.id===line)?.s1??1e9):1e9;
   for(const g of course.gaps)if(b.fails?.[g.name]&&g.line===b.line.id&&g.s1<b.s-30)delete b.fails[g.name]; // cleared it since
   const g=course.gaps.filter(g=>g.line===b.line.id&&g.s0<b.s+12&&g.s0>b.s-22).at(-1);let s=Math.min(chk+4,b.s-6),v=6.4;if(g){b.fails??={};const n=b.fails[g.name]=(b.fails[g.name]||0)+1;if(n>=3){b.fails[g.name]=0;return{s:g.s1+6,line:b.line.id,v:8,skipped:true}}}if(g){s=Math.min(s,g.s0-24);v=clamp(needSpeed(b.line,g,2)-2.2,6,10.5)}for(const q of course.gaps)if(q.line===b.line.id&&s>q.s0-3&&s<q.s1+4)s=q.s1+5;return{s:Math.max(5.4,s),line:b.line.id,v:s<14?3:v}}
+// what a rider's eyes do: look down the trail, compare with where the bike is heading. Used by simulated riders only
+export function steerTo(b,gain=1,off=0,look=.55){const P=b.line.pts,v=Math.hypot(b.v.x,b.v.z),p=P[Math.min(P.length-1,b.hint+Math.round((2.5+v*look)*4))],tx=p.x-p.tz*off-b.p.x,tz=p.z+p.tx*off-b.p.z,l=Math.hypot(tx,tz)||1;if(v<.8)return 0;const cr=(b.v.x*tz-b.v.z*tx)/(l*v),R=2*cr*v/l;return clamp(gain*R/Math.min(2.4,9.2/Math.max(v,2.2))*1.25,-1,1)}
 export class Bot{ constructor(bike,o={}){this.b=bike;this.o=o;this.t=0}
   input(){const b=this.b,L=b.line,v=b.v.length(),i=b.hint;let gp=null;for(const G of L.gaps)if(G.s0>b.s-.2){gp=G;break}
     if(!L.vmax){L.vmax=L.pts.map((p,i)=>{const P=L.pts,a=P[i-6],c=P[i+6];if(!a||!c)return 99;for(let k=-10;k<=10;k++)if(P[i+k]?.gap)return 99;const t0=Math.atan2(a.y-p.y,1.5),t1=Math.atan2(p.y-c.y,1.5),k=(t1-t0)/1.5*Math.cos(t0);let m=k>.01?Math.sqrt(9.81/k)*1.12:99;const cv=Math.abs(p.curv);if(cv>.002)m=Math.min(m,Math.sqrt(9/cv));return m})}
-    let want=11.5;for(let k=0;k<70;k+=2){const m=L.vmax[i+k];if(m<98)want=Math.min(want,Math.sqrt(m*m+2*2.2*k*.25))}const inp={pedal:0,brake:0,steer:0,pitch:0,spin:0,preload:false};const d0=b.near?.d||0;inp.steer=clamp(-d0*.4,-.6,.6)-(d0<0?-.06:.06);
+    let want=11.5;for(let k=0;k<70;k+=2){const m=L.vmax[i+k];if(m<98)want=Math.min(want,Math.sqrt(m*m+2*2.2*k*.25))}const inp={pedal:0,brake:0,steer:0,pitch:0,spin:0,preload:false};inp.steer=steerTo(b,1);
     if(gp&&gp.s0-b.s<30){const ns=needSpeed(L,gp,2.4);this.need=ns;const d=gp.s0-b.s;want=Math.max(ns,Math.min(want,ns+Math.max(0,(d-6)*.12)));inp.preload=d<4.5&&d>.9}
     const f=L.pts.at(-1).s;if(this.o.stop&&b.s>this.o.stop)want=0;
     if(this.o.coast)return{...inp,steer:0,brake:this.o.stop&&b.s>this.o.stop?1:0,preload:false};

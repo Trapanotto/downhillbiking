@@ -1,4 +1,4 @@
-import * as THREE from 'three'; import {sunDir,G,AUX_V,AUX_F} from './lighting.js';
+import * as THREE from 'three'; import {sunDir,G,PACK} from './lighting.js';
 // Clear desert sky from first principles: Rayleigh, ozone and thin dust, integrated once into an HDR lookup.
 // It uses the same sun energy as the direct light, so sky, shade, haze and reflections all agree.
 export function bakeSky(renderer){
@@ -16,10 +16,10 @@ export function bakeSky(renderer){
         t0=t1;}
       o=vec4(c*E0,1.);}`});
   const sc=new THREE.Scene(),q=new THREE.Mesh(new THREE.PlaneGeometry(2,2),m);q.frustumCulled=false;sc.add(q);renderer.setRenderTarget(rt);renderer.render(sc,new THREE.Camera());renderer.setRenderTarget(null);G.uSkyT.value=rt.texture;}
-export function makeSky(){const m=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,depthTest:true,uniforms:G,vertexShader:`varying vec3 d;varying vec4 vCc,vPc;uniform mat4 uPj,uPVr;void main(){d=position;vec4 e=mat4(mat3(viewMatrix))*vec4(position*100.,1.);vCc=uPj*vec4(e.xyz,0.);vPc=uPj*(uPVr*vec4(position*100.,0.));gl_Position=(projectionMatrix*e).xyww;gl_Position.z*=.999999;}`,
-  fragmentShader:AUX_F+/*glsl*/`varying vec3 d;uniform vec3 uSunDir;uniform float uDisc;uniform sampler2D uSkyT;
+export function makeSky(){const m=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,depthTest:true,uniforms:G,vertexShader:`varying vec3 d;void main(){d=position;vec4 e=mat4(mat3(viewMatrix))*vec4(position*100.,1.);gl_Position=(projectionMatrix*e).xyww;gl_Position.z*=.999999;}`,
+  fragmentShader:/*glsl*/`varying vec3 d;uniform vec3 uSunDir;uniform float uDisc;uniform sampler2D uSkyT;
   vec3 sky(vec3 v){return textureLod(uSkyT,vec2(atan(v.z,v.x)*.15915494+.5,sqrt(max(0.,asin(clamp(v.y,0.,1.))*.63661977))),0.).rgb;}
   void main(){vec3 v=normalize(d);vec3 c=sky(v);float mu=dot(v,uSunDir);c+=vec3(1.,.96,.88)*(smoothstep(.99975,.99992,mu)*70.+pow(max(mu,0.),340.)*.5)*uDisc;
    vec3 mD=normalize(vec3(.34,.80,-.50));float r=acos(clamp(dot(v,mD),-1.,1.));if(r<.0075){vec3 t=normalize(cross(mD,vec3(0,1,0))),b=cross(t,mD);vec2 q=vec2(dot(v,t),dot(v,b))/.0068;float l=dot(q,q);if(l<1.){vec3 n=vec3(q,sqrt(1.-l));float li=smoothstep(-.1,.35,dot(n,normalize(vec3(-.65,.55,.25))));c+=vec3(.30,.31,.32)*li*smoothstep(1.,.86,l)*(.82+.18*sin(q.x*7.+q.y*4.)*sin(q.y*6.));}}
-   gl_FragColor=vec4(c,1.);gAux=vec4(auxVel(),0.,1.);}`});void AUX_V;
+   gl_FragColor=vec4(c,.98);}`});void PACK;
   const o=new THREE.Mesh(new THREE.SphereGeometry(1,48,32),m);o.frustumCulled=false;o.renderOrder=10;return o;}

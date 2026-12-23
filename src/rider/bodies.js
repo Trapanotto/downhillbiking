@@ -1,6 +1,6 @@
-import * as THREE from 'three'; import {std,depthMat} from '../render/lighting.js';
+import * as THREE from 'three'; import {std,depthMat} from '../render/lighting.js'; import {bytes} from '../loader.js';
 export let BODIES={};
-export async function loadBodies(){const b=await (await fetch('assets/bodies.bin')).arrayBuffer();const n=new DataView(b).getUint32(0,true),h=JSON.parse(new TextDecoder().decode(new Uint8Array(b,4,n))),o=4+n;
+export async function loadBodies(){const b=await bytes('bodies.bin');const n=new DataView(b).getUint32(0,true),h=JSON.parse(new TextDecoder().decode(new Uint8Array(b,4,n))),o=4+n;
   for(const k in h)BODIES[k]=h[k].map(l=>{const g=new THREE.BufferGeometry();const p=new Int16Array(b,o+l.p,l.v*3),f=new Float32Array(l.v*3);for(let i=0;i<f.length;i++)f[i]=p[i]/32767*l.s;g.setAttribute('position',new THREE.BufferAttribute(f,3));g.setAttribute('normal',new THREE.BufferAttribute(new Int8Array(b,o+l.n,l.v*3),3,true));{const R=new Uint8Array(b,o+l.r,l.v*2),W=new Uint8Array(l.v*4);for(let i=0;i<l.v;i++){const r=R[i*2];if(r<4)W[i*4+r]=255}g.setAttribute('aW',new THREE.BufferAttribute(W,4,true))}g.setAttribute('aReg',new THREE.BufferAttribute(new Uint8Array(b,o+l.r,l.v*2),2));g.setIndex(new THREE.BufferAttribute(new Uint16Array(b,o+l.i,l.t),1));g.computeBoundingSphere();return g});return BODIES}
 // cloth: per-region colours, woven/perforated micro-surface, baked creases
 export function cloth(cols,o={}){return std({roughness:o.rough??.86,metalness:0,side:THREE.DoubleSide,sheen:.35,sheenRoughness:.55,sheenColor:new THREE.Color(.55,.55,.6)},{key:'cloth'+(o.kind||0)+(o.logo?'l':''),defs:`#define KIND ${o.kind||0}\n${o.logo?'#define LOGO\n':''}`,uniforms:{uC:{value:cols.map(c=>new THREE.Color(c))},uFl:o.flutter||{value:0}},

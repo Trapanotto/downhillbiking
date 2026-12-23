@@ -1,4 +1,4 @@
-import * as THREE from 'three'; import {sunDir,G,movers} from './lighting.js';
+import * as THREE from 'three'; import {sunDir,G,movers} from './lighting.js'; import {MOBILE} from '../tier.js';
 const VS='out vec2 uv;in vec3 position;void main(){uv=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}';
 const H='precision highp float;precision highp sampler2D;in vec2 uv;out vec4 o;\n';
 const pass=(fs,u)=>new THREE.RawShaderMaterial({glslVersion:THREE.GLSL3,vertexShader:VS,fragmentShader:H+fs,uniforms:u,depthTest:false,depthWrite:false});
@@ -27,6 +27,8 @@ export class Post{
       float cs=1.,nl=dot(N,sun);if(nl>.02&&D<60.){float len=mix(.07,.9,smoothstep(.6,14.,D)),th=len*.45+.02;vec3 q=P+N*(.004+D*.0022);for(int i=0;i<10;i++){float k=(float(i)+n2)/10.;vec3 s=q+sun*len*k*k;vec4 c=P4*vec4(s,1.);vec2 w=c.xy/c.w*.5+.5;if(any(lessThan(w,vec2(0.)))||any(greaterThan(w,vec2(1.))))break;float e=-s.z+vp(w).z;if(e>.003+D*.0012&&e<th){cs=smoothstep(.5,1.,k)*.8;break;}}cs=mix(cs,1.,smoothstep(40.,60.,D));}
       o=vec4(A,D,cs,1.);}`,{d:T(),ip:{value:new THREE.Matrix4()},P4:{value:new THREE.Matrix4()},pj:{value:new THREE.Vector4()},px:{value:new THREE.Vector2()},fr:{value:0},sun:{value:new THREE.Vector3()}});
     this.blur=pass(`uniform sampler2D t;uniform vec2 dir;void main(){vec3 c=texture(t,uv).rgb;vec2 s=c.xz;float w=1.;for(int i=-3;i<=3;i++){if(i==0)continue;vec3 q=texture(t,uv+dir*float(i)).rgb;float k=exp(-float(i*i)*.18)*max(0.,1.-abs(q.y-c.y)/(c.y*.04+.02));s+=q.xz*vec2(k,k*(abs(i)<3?1.:.4));w+=k;}o=vec4(s.x/w,c.y,min(1.,s.y/w),1.);}`,{t:T(),dir:{value:new THREE.Vector2()}});
+    // unpack what the surfaces left in alpha, and give still objects the velocity the camera causes
+    this.aux=pass(`uniform sampler2D t,d,m;uniform mat4 C,P;void main(){ivec2 p=ivec2(gl_FragCoord.xy);float a=clamp(texelFetch(t,p,0).a,0.,31.99),i=floor(a);vec3 v=texelFetch(m,p,0).xyz;if(v.z<.5){vec4 n=vec4(vec3(uv,texelFetch(d,p,0).r)*2.-1.,1.),c=C*n,q=P*n;v.xy=(c.xy/c.w-q.xy/q.w)*.5;}o=vec4(v.xy,i/31.,min(1.,(a-i)/.98));}`,{t:T(),d:T(),m:T(),C:{value:new THREE.Matrix4()},P:{value:new THREE.Matrix4()}});
     // occlusion only touches indirect light, contact shadows only touch sunlight
     this.comp=pass(`uniform sampler2D t,x,ao;uniform float on;void main(){vec4 c=texelFetch(t,ivec2(gl_FragCoord.xy),0);float amb=clamp(texelFetch(x,ivec2(gl_FragCoord.xy),0).z,0.,1.);vec3 a=texture(ao,uv).rgb;float A=mix(1.,pow(a.x,1.25),on);o=vec4(min(c.rgb,vec3(200.))*mix(mix(1.,a.z,on),A,amb),1.);}`,{t:T(),x:T(),ao:T(),on:{value:1}});
     // temporal anti-aliasing: jittered frames accumulate along per-object velocity; stale colour is clipped to what is on screen now
@@ -84,8 +86,8 @@ export class Post{
     this.resize(w,h,q);}
   resize(w,h,q=this.q){this.q=q;this.w=w;this.h=h;(this.rts||[]).forEach(t=>t.dispose());const L=this.lens=lensSetup(w/h);const rh=Math.round(h*q.scale*1.12),rw=Math.round(rh*L.aspect);this.rw=rw;this.rh=rh;
     const mk=(a,b,o={})=>new THREE.WebGLRenderTarget(Math.max(1,a|0),Math.max(1,b|0),{type:THREE.HalfFloatType,depthBuffer:false,...o});
-    this.main=mk(rw,rh,{depthBuffer:true,count:2});this.main.textures[1].minFilter=this.main.textures[1].magFilter=THREE.NearestFilter;this.main.depthTexture=new THREE.DepthTexture(rw,rh,THREE.UnsignedIntType);
-    this.a1=mk(rw/2,rh/2);this.a2=mk(rw/2,rh/2);this.c1=mk(rw,rh);this.c2=mk(rw,rh);this.hist=[mk(rw,rh),mk(rw,rh)];this.tl=mk(Math.ceil(rw/20),Math.ceil(rh/20));this.tn=mk(Math.ceil(rw/20),Math.ceil(rh/20));this.ev??=[mk(1,1),mk(1,1)];this.bl=[];for(let i=0,a=rw/2,b=rh/2;i<7;i++,a/=2,b/=2)this.bl.push(mk(a,b));this.bu=this.bl.map(t=>mk(t.width,t.height));this.rts=[this.main,this.a1,this.a2,this.c1,this.c2,...this.hist,this.tl,this.tn,...this.bl,...this.bu];}
+    this.main=mk(rw,rh,{depthBuffer:true});this.main.depthTexture=new THREE.DepthTexture(rw,rh,THREE.UnsignedIntType);const near={minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter};this.vel=mk(rw,rh,{...near,depthBuffer:true});this.vel.depthTexture=this.main.depthTexture;this.x1=mk(rw,rh,near);
+    this.a1=mk(rw/2,rh/2);this.a2=mk(rw/2,rh/2);this.c1=mk(rw,rh);this.c2=mk(rw,rh);this.hist=[mk(rw,rh),mk(rw,rh)];this.tl=mk(Math.ceil(rw/20),Math.ceil(rh/20));this.tn=mk(Math.ceil(rw/20),Math.ceil(rh/20));this.ev??=[mk(1,1),mk(1,1)];this.bl=[];for(let i=0,a=rw/2,b=rh/2;i<7;i++,a/=2,b/=2)this.bl.push(mk(a,b));this.bu=this.bl.map(t=>mk(t.width,t.height));this.rts=[this.main,this.vel,this.x1,this.a1,this.a2,this.c1,this.c2,...this.hist,this.tl,this.tn,...this.bl,...this.bu];}
   // nudge the projection by a sub-pixel so successive frames sample different points
   jitter(cam,i){const n=i%16+1,x=halton(n,2)-.5,y=halton(n,3)-.5;cam.updateProjectionMatrix();G.uPj.value.copy(cam.projectionMatrix);cam.projectionMatrix.elements[8]+=x*2/this.rw;cam.projectionMatrix.elements[9]+=y*2/this.rh;cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();return[-x,-y]}
   cam3(c){c.fov=this.lens.vfov;c.aspect=this.lens.aspect;c.updateProjectionMatrix();}
@@ -96,7 +98,9 @@ export class Post{
     cam.updateMatrixWorld();cam.matrixWorldInverse.copy(cam.matrixWorld).invert();if(o.cut||!this.pv){this.pv??=new THREE.Matrix4();this.pv.copy(cam.matrixWorldInverse)}
     const jt=this.jitter(cam,F),cp=cam.matrixWorld.elements;G.uPVr.value.copy(this.pv).multiply(this.tm??=new THREE.Matrix4());{const e=G.uPVr.value;e.copy(this.pv).multiply(this.tm.makeTranslation(cp[12],cp[13],cp[14]))}
     for(const m of movers)m.pm.value.multiplyMatrices(this.pv,o.cut?m.o.matrixWorld:m.w);G.uNoise.value=F;G.uSoft.value=q.soft?1:0;
-    r.setRenderTarget(this.main);r.clear();r.render(scene,cam);const col=this.main.textures[0],aux=this.main.textures[1],dep=this.main.depthTexture;
+    r.setRenderTarget(this.main);r.clear();r.render(scene,cam);const col=this.main.texture,aux=this.x1.texture,dep=this.main.depthTexture;
+    r.setRenderTarget(this.vel);r.setClearColor(0,0);r.clear(true,false,false);if(movers.length){const L=cam.layers.mask,A=scene.matrixWorldAutoUpdate,S=r.shadowMap.enabled;cam.layers.set(3);scene.matrixWorldAutoUpdate=false;for(const m of movers){m.k=m.o.material;m.o.material=m.m}r.render(scene,cam);for(const m of movers)m.o.material=m.k;cam.layers.mask=L;scene.matrixWorldAutoUpdate=A;void S}
+    u=this.aux.uniforms;u.t.value=col;u.d.value=dep;u.m.value=this.vel.texture;{const R=this.tm2??=new THREE.Matrix4();R.copy(cam.matrixWorld).setPosition(0,0,0);u.C.value.copy(G.uPj.value).multiply(cam.projectionMatrixInverse);u.P.value.copy(G.uPj.value).multiply(G.uPVr.value).multiply(R).multiply(cam.projectionMatrixInverse)}this.go(this.aux,this.x1);
     for(const m of movers)m.w.copy(m.o.matrixWorld);this.pv.copy(cam.matrixWorldInverse);
     if(q.ao){u=this.ao.uniforms;u.d.value=dep;u.ip.value.copy(cam.projectionMatrixInverse);u.P4.value.copy(cam.projectionMatrix);u.pj.value.set(cam.projectionMatrix.elements[0],cam.projectionMatrix.elements[5],0,0);u.px.value.set(...px);u.fr.value=F;u.sun.value.copy(sunDir).transformDirection(cam.matrixWorldInverse);this.go(this.ao,this.a1);
       u=this.blur.uniforms;u.t.value=this.a1.texture;u.dir.value.set(2*px[0],0);this.go(this.blur,this.a2);u.t.value=this.a2.texture;u.dir.value.set(0,2*px[1]);this.go(this.blur,this.a1);}
