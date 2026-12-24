@@ -1,1 +1,0 @@
-export{o as depthMat}from"./lighting-slWRAtKZ.js";

@@ -1,0 +1,1 @@
+export{o as depthMat}from"./lighting-X5krY2FG.js";
