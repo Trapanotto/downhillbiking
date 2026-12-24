@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {REGION,MID,FAR,buildCourse} from './course.js'; import {G,std,depthMat,cascade,SHADOW_REACH} from '../render/lighting.js'; import AVG from './terrain-avg.json'; import {MOBILE} from '../tier.js'; import {grid,light,raw,layer} from '../loader.js'; import {HQ} from './codec.js';
+import {REGION,MID,FAR,buildCourse} from './course.js'; import {G,std,depthMat,cascade,SHADOW_REACH} from '../render/lighting.js'; import AVG from './terrain-avg.json'; import {MOBILE,TUNE} from '../tier.js'; import {grid,light,raw,layer} from '../loader.js'; import {HQ} from './codec.js';
 const NX=REGION.w/REGION.res,NZ=REGION.h/REGION.res;
 const MN=MOBILE?MID.n/2:MID.n,FN=MOBILE?FAR.n/2:FAR.n,MR=MID.size/MN,FR=FAR.size/FN; // phones use half the resolution away from the trail
 export let H,MH,K; // CPU copies: physics + scatter
@@ -21,7 +21,12 @@ precision highp sampler2DArray;
 uniform vec4 uRegion;uniform vec3 uMid;uniform sampler2D uNearN,uNearA;
 uniform sampler2D uNearH,uMidH,uFarH,uMidN,uFarN,uMaskK;uniform sampler2DArray uCol,uNor;uniform vec3 uFar;uniform vec3 uAvg[8];
 float h1(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+#ifdef MOBILE
+// the same smooth noise, but from a small table: one lookup instead of four hashes
+uniform sampler2D uNz;float vn(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*f*(f*(f*6.-15.)+10.);return textureLod(uNz,(i+f+.5)*.00390625,0.).r*2.-1.;}
+#else
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y)*2.-1.;}
+#endif
 #ifdef MOBILE
 float fb(vec2 p){return vn(p)*.62+vn(p*2.13+7.1)*.34;}
 #else
@@ -74,11 +79,15 @@ vec3 bands(float y,vec2 p,out float cream){ // Moenkopi-like strata
   cream=smoothstep(.38,.44,b1+b2*.30+b3*.05);vec3 c=mix(vec3(.30,.110,.052),vec3(.38,.165,.085),b2*.5+.5);c=mix(c,vec3(.19,.070,.040),smoothstep(.15,.5,-b1+b3*.2)*.7);c=mix(c,vec3(.56,.40,.265),cream*.6);float sm=vn(vec2(w*4.6,5.1));c*=1.-.34*smoothstep(.30,.55,sm);c=mix(c,vec3(.44,.23,.13),.5*smoothstep(.30,.42,vn(vec2(w*.93,2.2))));return c*(1.+b3*.16);}
 void surface(vec3 P,vec3 N,float crv,out vec3 alb,out float rough,out float ao,out vec3 nrm){
   float w=nearW(P.xz,20.);vec4 K=w>0.?texture2D(uMaskK,nuv(P.xz)+.25/uRegion.zw):vec4(0.,0.,0.,.4);K.rgb*=w;float d9=w>0.?texture2D(uNearA,nuv(P.xz)+.25/uRegion.zw).b*18.2-9.1:9.;
-  float mac=smoothstep(34.,190.,vDist),n1=fb(P.xz*.13),n2=fb(P.xz*.021+4.);float bc;vec3 band=bands(P.y,P.xz,bc);
-  float slope=1.-N.y;float steep=smoothstep(.115,.22,slope+n1*.05),cliff=smoothstep(.26,.44,slope+n1*.05);
+  float mac=smoothstep(34.,190.,vDist),n1=fb(P.xz*.13),n2=fb(P.xz*.021+4.);float slope=1.-N.y,bc=0.;vec3 band=vec3(.33,.13,.065);if(slope>.055)band=bands(P.y,P.xz,bc);
+  float steep=smoothstep(.115,.22,slope+n1*.05),cliff=smoothstep(.26,.44,slope+n1*.05);
   float cream=clamp(K.g*1.25+bc*.62*(1.-K.r)*smoothstep(.10,.34,slope)*w,0.,1.),grey=K.b;
   // ---- ground
-  vec3 cg;vec4 ng;layer(P.xz*.42,1.,mac,cg,ng);vec3 cg2;vec4 ngb;layer(P.xz*.36+.3,7.,mac,cg2,ngb);float mixg=smoothstep(-.25,.25,n1+(ngb.z-ng.z)*.7+.1-K.a*.5);
+  vec3 cg=vec3(1.),cg2=vec3(1.);vec4 ng=vec4(0.,0.,.5,.5),ngb=ng;
+  #ifdef MOBILE
+  if(K.r*(1.-smoothstep(.27,.42,slope))<.86) // fully covered by the packed trail otherwise
+  #endif
+  {layer(P.xz*.42,1.,mac,cg,ng);layer(P.xz*.36+.3,7.,mac,cg2,ngb);}float mixg=smoothstep(-.25,.25,n1+(ngb.z-ng.z)*.7+.1-K.a*.5);
   vec3 gT=mix(vec3(.335,.135,.062),vec3(.44,.215,.105),clamp(n2+.5,0.,1.));gT=mix(gT,band*1.12,.4*smoothstep(.06,.3,slope));gT=mix(gT,vec3(.60,.45,.30),cream*.8);gT=mix(gT,vec3(.34,.265,.20),grey*.75);
   alb=gT*mix(mix(cg,cg2,mixg),vec3(1.),.12);vec4 nn=mix(ng,ngb,mixg);vec3 T1=vec3(1,0,0);
   vec3 dn=vec3(nn.x,0.,-nn.y)*1.15;rough=mix(.86,1.,nn.w);ao=mix(.45,1.,smoothstep(.05,.6,nn.z));
@@ -92,7 +101,11 @@ void surface(vec3 P,vec3 N,float crv,out vec3 alb,out float rough,out float ao,o
     vec3 rT=mix(band,vec3(.62,.46,.305),K.g*.75);rT=mix(rT,vec3(.32,.25,.19),grey*.6);{float v2=fb(vec2(P.y*.9,dot(P.xz,vec2(.07,.05))));rT*=1.+.35*v2;}vec3 rc=rT*mix(mix(soilc,vec3(1.),.35),mix(c1,vec3(1.),.15),cliff*.6+.4);
     float hb=smoothstep(.25,.75,steep+(m1.z-nn.z)*.45*(1.-steep));alb=mix(alb,rc,hb);ao*=mix(1.,mix(.4,1.,smoothstep(.02,.55,m1.z)),hb);rough=mix(rough,.94,hb);}
   // ---- packed riding line
-  float edge=K.r*(1.-smoothstep(.27,.42,slope));if(edge>.003){vec3 ct;vec4 nt;layer(P.xz*.62,1.,mac*.7,ct,nt);{vec3 c2;vec4 n2;layer(P.xz*.21+.4,2.,mac,c2,n2);ct=mix(ct,c2,.35);}vec3 cd;vec4 nd;layer(P.xz*.8,7.,mac,cd,nd);
+  float edge=K.r*(1.-smoothstep(.27,.42,slope));if(edge>.003){vec3 ct;vec4 nt;layer(P.xz*.62,1.,mac*.7,ct,nt);
+  #ifndef MOBILE
+  {vec3 c2;vec4 n2;layer(P.xz*.21+.4,2.,mac,c2,n2);ct=mix(ct,c2,.35);}
+  #endif
+  vec3 cd;vec4 nd;layer(P.xz*.8,7.,mac,cd,nd);
     float s=P.z*.35+P.x*.12;float r1=vn(vec2(d9*5.2+vn(vec2(s*.7,2.))*.7,s*.33)),r2=vn(vec2(d9*15.+vn(vec2(s,5.))*.8,s*.8)),r3=vn(vec2(d9*34.,s*2.1));float rb=smoothstep(-.35,.45,fb(vec2(s*.55,d9*.35)+20.));float gr1=0.;{float dd=d9+vn(vec2(s*.16,8.))*1.3;for(int k=0;k<SCRUB;k++){float c0=(float(k)-1.)*.55+vn(vec2(s*.11+float(k)*4.,3.))*.9;float q=(dd-c0)/.075;gr1-=exp(-q*q)*smoothstep(-.25,.25,vn(vec2(s*.23,float(k)*7.+1.)));}}float rut=(r1*.55+r2*.34*rb+r3*.14*rb)*mix(.35,1.,rb)+gr1*.55;float damp=smoothstep(.02,.55,fb(vec2(d9*.42+3.,s*.10)+vn(P.xz*.6)*.25)+.10);
     vec3 tT=mix(vec3(.47,.225,.098),vec3(.56,.30,.145),clamp(n2*.8+.5+rut*.35,0.,1.));tT=mix(tT,vec3(.31,.135,.062),smoothstep(.1,.75,fb(P.xz*.33+9.)+.12)*.45);
     tT*=vec3(1.06,.87,.76);tT=mix(tT,vec3(.67,.43,.265),K.g*.68);float pk=smoothstep(1.75,.35,abs(d9+vn(vec2(s*.13,31.))*.9))*(1.-damp*.4);tT=mix(tT,vec3(.37,.285,.215),K.b*.85);
@@ -127,6 +140,9 @@ export async function finishTerrain(renderer,job){
   G.uNearN.value=normalMap(renderer,tH,NX,NZ,.25,MOBILE?2:1);G.uMidN.value=normalMap(renderer,tM,MN,MN,MR);G.uFarN.value=normalMap(renderer,tF,FN,FN,FR);
   const uniforms={uNearH:{value:tH},uMidH:{value:tM},uFarH:{value:tF},uMaskK:{value:tex(K,NX/2,NZ/2,THREE.RGBAFormat,U,{mip:1})},
     uCol:{value:arr(col,true)},uNor:{value:arr(nor)},uFar:{value:new THREE.Vector3(FAR.x0,FAR.z0,FAR.size)},uAvg:{value:AVG.map(v=>new THREE.Vector3(...v))},uCamT:{value:new THREE.Vector3()}};
+  if(MOBILE){const z=new Uint8Array(65536);let s=7;for(let i=0;i<z.length;i++){s=(s*16807)%2147483647;z[i]=(s>>8)&255}const t=tex(z,256,256,R,U);t.wrapS=t.wrapT=THREE.RepeatWrapping;uniforms.uNz={value:t}}
+  // the graphics card has its own copy after the first use; give the memory back
+  for(const t of [uniforms.uCol.value,uniforms.uNor.value,tF,G.uNearA.value])t.onUpdate=()=>{t.image={data:null,width:t.image.width,height:t.image.height,depth:t.image.depth};t.onUpdate=null};
   const g=new THREE.InstancedBufferGeometry(),N=GRIDN,V=[],I=[];for(let j=0;j<=N;j++)for(let i=0;i<=N;i++)V.push(i/N,0,j/N);for(let j=0;j<N;j++)for(let i=0;i<N;i++){const q=j*(N+1)+i;I.push(q,q+N+1,q+1,q+1,q+N+1,q+N+2)}
   g.setAttribute('position',new THREE.Float32BufferAttribute(V,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(V.map((_,i)=>i%3===1?1:0),3));g.setIndex(I);
   const MAX=2400,ip=new THREE.InstancedBufferAttribute(new Float32Array(MAX*4),4).setUsage(THREE.DynamicDrawUsage);g.setAttribute('iPatch',ip);const il=new THREE.InstancedBufferAttribute(new Float32Array(MAX*4),4).setUsage(THREE.DynamicDrawUsage);g.setAttribute('iLip',il);
@@ -142,7 +158,7 @@ export async function finishTerrain(renderer,job){
       f='#define LOCAL_AO tAO\n'+f;return[v,f]}});
   // remove duplicate uniform declarations that the shared lighting chunk also makes
   const old=mat.onBeforeCompile;mat.onBeforeCompile=s=>{old(s);const i=s.fragmentShader.indexOf('#include <shadowmap_pars_fragment>');s.fragmentShader=s.fragmentShader.replace('#include <shadowmap_pars_fragment>',THREE.ShaderChunk.shadowmap_pars_fragment.replace('uniform sampler2D uNearA,uMidA,uNearN;uniform vec4 uRegion;uniform vec3 uMid;','uniform sampler2D uMidA;'));};
-  const mesh=new THREE.Mesh(g,mat);mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.castShadow=!MOBILE; // on phones the baked sun map already holds the terrain's own shadow
+  const mesh=new THREE.Mesh(g,mat);mesh.frustumCulled=false;mesh.renderOrder=5;mesh.receiveShadow=true;mesh.castShadow=!MOBILE; // on phones the baked sun map already holds the terrain's own shadow
   mesh.customDepthMaterial=depthMat({key:'terrain',defs:DEFS,uniforms,vpars:VPARS,vbegin:'transformed=terrPos();'},{side:THREE.DoubleSide});
   const fr=new THREE.Frustum(),pm=new THREE.Matrix4(),box=new THREE.Box3(),X0=-16384,Z0=-18912;
   // per-node height bounds
@@ -152,8 +168,8 @@ export async function finishTerrain(renderer,job){
   // nearest first, so a shadow layer can stop where nothing further away can throw a shadow into it
   const L=[],reach=[0,0,0],put=(x,z,s,r,d)=>{if(L.length<MAX)L.push([x,z,s,r,d])},flush=()=>{L.sort((a,b)=>a[4]-b[4]);const A=ip.array;reach.fill(0);count=L.length;for(let i=0;i<count;i++){const e=L[i],o=i*4;A[o]=e[0];A[o+1]=e[1];A[o+2]=e[2];A[o+3]=e[3];il.array.set(lipsOf(e[0],e[1],e[2]),o);for(let k=0;k<3;k++)if(e[4]<SHADOW_REACH[k])reach[k]=i+1}L.length=0};
   mesh.onBeforeShadow=(a,b,c,sc)=>{g.instanceCount=reach[cascade(sc)]};mesh.onAfterShadow=()=>{g.instanceCount=count};
-  const visit=(x,z,l)=>{const s=LEAF*2**l,b=hb(x,z,s);box.min.set(x,b[0],z);box.max.set(x+s,b[1],z+s);const dist=box.distanceToPoint(cam);if(dist>90&&!fr.intersectsBox(box))return;
-    if(l>0&&dist<LEAF*2**(l-1)*RATIO){const h=s/2;visit(x,z,l-1);visit(x+h,z,l-1);visit(x,z+h,l-1);visit(x+h,z+h,l-1)}else put(x,z,s,LEAF*2**l*RATIO,dist)};
-  mesh.update=(camera)=>{cam.copy(camera.position);pm.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);fr.setFromProjectionMatrix(pm);count=0;visit(X0,Z0,LEV-1);flush();g.instanceCount=count;ip.clearUpdateRanges();ip.addUpdateRange(0,count*4);ip.needsUpdate=true;il.clearUpdateRanges();il.addUpdateRange(0,count*4);il.needsUpdate=true;mesh.patches=count};
+  let RT=RATIO;const visit=(x,z,l)=>{const s=LEAF*2**l,b=hb(x,z,s);box.min.set(x,b[0],z);box.max.set(x+s,b[1],z+s);const dist=box.distanceToPoint(cam);if(dist>90&&!fr.intersectsBox(MOBILE?box.expandByScalar(dist*.06):box))return;
+    if(l>0&&dist<LEAF*2**(l-1)*RT){const h=s/2;visit(x,z,l-1);visit(x+h,z,l-1);visit(x,z+h,l-1);visit(x+h,z+h,l-1)}else put(x,z,s,LEAF*2**l*RT,dist)};
+  let odd=0;mesh.update=(camera,force=true)=>{cam.copy(camera.position);if(MOBILE&&!force&&(odd^=1))return;pm.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);fr.setFromProjectionMatrix(pm);count=0;RT=RATIO*(.55+.45*TUNE.lod);visit(X0,Z0,LEV-1);flush();g.instanceCount=count;ip.clearUpdateRanges();ip.addUpdateRange(0,count*4);ip.needsUpdate=true;il.clearUpdateRanges();il.addUpdateRange(0,count*4);il.needsUpdate=true;mesh.patches=count};
   mesh.uniforms=uniforms;return mesh;
 }

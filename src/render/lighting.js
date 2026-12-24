@@ -10,7 +10,7 @@ export const G={ // uniforms shared by every material
   uSkyT:{value:null},uDisc:{value:1},uSoft:{value:1},uNoise:{value:0},
   uPj:{value:new THREE.Matrix4()},uPVr:{value:new THREE.Matrix4()}, // projection without jitter; last frame's view, relative to this frame's camera
 };
-const MS=MOBILE?1024:4096,CAS=[{r:11,size:MS,bias:-.0004,nb:.012,rad:1.3,fwd:6.5},{r:46,size:MS,bias:-.0005,nb:.045,rad:2.2,fwd:30},{r:150,size:MS,bias:-.0006,nb:.15,rad:2.2,fwd:100}];
+const MS=MOBILE?1024:4096,CAS=MOBILE?[{r:9,size:MS,bias:-.0004,nb:.014,rad:1.3,fwd:5},{r:42,size:MS,bias:-.0006,nb:.06,rad:2.2,fwd:28}]:[{r:11,size:MS,bias:-.0004,nb:.012,rad:1.3,fwd:6.5},{r:46,size:MS,bias:-.0005,nb:.045,rad:2.2,fwd:30},{r:150,size:MS,bias:-.0006,nb:.15,rad:2.2,fwd:100}];
 export const lights=[];
 // which shadow layer is being drawn, and how far from the camera something can still throw a shadow into it
 export const cascade=c=>c.right<20?0:c.right<80?1:2,SHADOW_REACH=[75,140,380];
@@ -19,12 +19,12 @@ export const cascade=c=>c.right<20?0:c.right<80?1:2,SHADOW_REACH=[75,140,380];
 // and how much sun they see (fraction). Screen velocity is rebuilt from depth; moving parts draw theirs in a small extra pass.
 export const PACK='float packA(float i,float s){return floor(clamp(i,0.,1.)*31.+fract(52.9829189*fract(dot(gl_FragCoord.xy+uNoise*5.588238,vec2(.06711056,.00583715)))))+clamp(s,0.,1.)*.98;}\n';
 export function makeSun(scene){
-  for(const c of CAS){const l=new THREE.DirectionalLight(0xffffff,1);l.castShadow=true;l.shadow.mapSize.set(c.size,c.size);const s=l.shadow.camera;s.left=s.bottom=-c.r;s.right=s.top=c.r;s.near=1;s.far=700;l.shadow.bias=c.bias;l.shadow.normalBias=c.nb;l.shadow.radius=c.rad;l.shadow.autoUpdate=false;l.c=c;scene.add(l,l.target);lights.push(l);}
+  for(const c of CAS){const l=new THREE.DirectionalLight(0xffffff,1);l.castShadow=true;l.shadow.mapSize.set(c.size,c.size);const s=l.shadow.camera;s.left=s.bottom=-c.r;s.right=s.top=c.r;s.near=1;s.far=700;l.shadow.bias=c.bias;l.shadow.normalBias=c.nb;l.shadow.radius=c.rad;l.shadow.autoUpdate=false;l.c=c;l.layers.enable(3);scene.add(l,l.target);lights.push(l);}
 }
 const right=new THREE.Vector3().crossVectors(new THREE.Vector3(0,1,0),sunDir).normalize(),up=new THREE.Vector3().crossVectors(sunDir,right),tmp=new THREE.Vector3(),last=[];
 export function updateSun(focus,fwd,frame,force){ // texel-snapped so shadows never crawl
   lights.forEach((l,i)=>{const c=l.c;tmp.copy(focus).addScaledVector(fwd,c.fwd);const t=2*c.r/c.size*(i===2?8:1);const a=Math.round(tmp.dot(right)/t)*t,b=Math.round(tmp.dot(up)/t)*t,d=Math.round(tmp.dot(sunDir)/4)*4;
-    const upd=force||(MOBILE?i<1||frame%(i===1?3:8)===i:i<1||(i===1?frame%2===0:frame%4===1)); if(!upd)return;
+    const upd=force||(MOBILE?i<1||frame%4===1:i<1||(i===1?frame%2===0:frame%4===1)); if(!upd)return;
     l.target.position.set(0,0,0).addScaledVector(right,a).addScaledVector(up,b).addScaledVector(sunDir,d);l.position.copy(l.target.position).addScaledVector(sunDir,320);l.target.updateMatrixWorld();l.updateMatrixWorld();l.shadow.needsUpdate=true;});
 }
 // see-through things leave the packed alpha underneath alone
@@ -42,18 +42,21 @@ varying vec3 vWPos;
 vec2 bakedLight(vec3 p){ // x sun visibility, y ambient occlusion
   vec2 u=(p.xz-uRegion.xy)/uRegion.zw;vec2 e=min(u,1.-u)*uRegion.zw;float w=smoothstep(0.,20.,min(e.x,e.y));
   vec2 m=texture2D(uMidA,(p.xz-uMid.xy)/uMid.z).rg;if(w>0.)m=mix(m,texture2D(uNearA,u+.25/uRegion.zw).rg,w);return vec2(clamp(m.x*2.-1.,0.,1.),m.y);}
-#if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 2
+#if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 1
 // contact-hardening sun shadow: a few comparisons at increasing distances estimate how far away the caster is,
 // then the filter opens to the width a half-degree sun really gives. Noise is resolved by the temporal pass.
 float ignT(float o){return interleavedGradientNoise(gl_FragCoord.xy+uNoise*5.588238+o);}
-#ifdef MOBILE
-#define SN 3
-#else
 #define SN 8
-#endif
 float edge3(vec3 c,float w){vec3 d=min(c,1.-c);return smoothstep(0.,w,min(d.x,d.y));}
 // one filter kernel for every cascade: where two overlap, noise picks one per pixel, which costs half and compiles fast
 #define TAP(u,z) (k==0?textureLod(directionalShadowMap[0],vec3(u,z),0.):k==1?textureLod(directionalShadowMap[1],vec3(u,z),0.):textureLod(directionalShadowMap[2],vec3(u,z),0.))
+#ifdef MOBILE
+float sunVis(vec3 wp){float far=bakedLight(wp).x;vec3 c0=vDirectionalShadowCoord[0].xyz,c1=vDirectionalShadowCoord[1].xyz;float n=ignT(7.3);int k=edge3(c0,.08)>n?0:edge3(c1,.08)>n?1:2;if(k>1)return far;
+  vec3 c=k==0?c0:c1;c.z+=k==0?directionalLightShadows[0].shadowBias:directionalLightShadows[1].shadowBias;float ph=ignT(0.)*PI2,r=1.25/directionalLightShadows[0].shadowMapSize.x;vec2 d=vec2(cos(ph),sin(ph))*r;
+  float s=k==0?textureLod(directionalShadowMap[0],vec3(c.xy+d,c.z),0.)+textureLod(directionalShadowMap[0],vec3(c.xy-d,c.z),0.):textureLod(directionalShadowMap[1],vec3(c.xy+d,c.z),0.)+textureLod(directionalShadowMap[1],vec3(c.xy-d,c.z),0.);
+  if(k==0){vec2 e=vec2(-d.y,d.x);s=.5*(s+textureLod(directionalShadowMap[0],vec3(c.xy+e,c.z),0.)+textureLod(directionalShadowMap[0],vec3(c.xy-e,c.z),0.));}
+  return min(s*.5,smoothstep(.0,.5,far));}
+#else
 float sunVis(vec3 wp){
   float far=bakedLight(wp).x,n=ignT(7.3),ph=ignT(0.)*PI2;vec3 c0=vDirectionalShadowCoord[0].xyz,c1=vDirectionalShadowCoord[1].xyz,c2=vDirectionalShadowCoord[2].xyz;
   int k=edge3(c0,.08)>n?0:edge3(c1,.08)>n?1:edge3(c2,.06)>n?2:3;float vis=far;
@@ -64,11 +67,9 @@ float sunVis(vec3 wp){
       for(int i=0;i<3;i++){vec2 u=c.xy+vogelDiskSample(i,3,ph)*S;s+=1.-vec4(TAP(u,c.z-S*size*.5/699.),TAP(u,c.z-.7/699.),TAP(u,c.z-4./699.),TAP(u,c.z-24./699.));}
       float w=min(dot(s,vec4(.15,1.5,5.,25.))/max(s.x,.01)*.0042,size*.012);r=max(w/size,texel*1.1);c.z-=w*.7/699.;}
     float o=0.;for(int i=0;i<SN;i++)o+=TAP(c.xy+vogelDiskSample(i,SN,ph)*r,c.z);vis=o/float(SN);
-    #ifdef MOBILE
-    vis=min(vis,smoothstep(.0,.5,far));
-    #endif
     }
   return vis;}
+#endif
 #else
 float sunVis(vec3 wp){return bakedLight(wp).x;}
 #endif

@@ -1,4 +1,4 @@
-import * as THREE from 'three'; import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'; import {std,KEEP_A} from '../render/lighting.js'; import {texture} from '../loader.js'; import {DECK,clamp,nearest} from './course.js'; import {height,normal} from './terrain.js'; import {BODIES} from '../rider/bodies.js'; import {GEO,buckets} from './nature.js'; import {deadTree} from './shrubs.js';
+import * as THREE from 'three'; import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'; import {std,KEEP_A} from '../render/lighting.js'; import {texture} from '../loader.js'; import {DECK,clamp,nearest} from './course.js'; import {height,normal} from './terrain.js'; import {BODIES} from '../rider/bodies.js'; import {GEO,buckets,fold} from './nature.js';import {MOBILE} from '../tier.js'; import {deadTree} from './shrubs.js';
 let sd=77;const R=()=>(sd=(sd*16807)%2147483647)/2147483647;const V=(x,y,z)=>new THREE.Vector3(x,y,z);const pick=a=>a[(R()*a.length)|0];
 const T=(u,srgb)=>texture(u,srgb,true);for(const n of ['plank','wood'])for(const k of 'dnr')T(n+'_'+k+'.webp',k==='d'?1:undefined).catch(()=>{});
 const M=new THREE.Matrix4(),Q=new THREE.Quaternion();
@@ -18,7 +18,8 @@ export async function buildProps(scene,course){
   const tv={vpars:'attribute float aT;varying float vT;varying vec3 vPw;',vbegin:'vT=aT;vPw=position;',fpars:'varying float vT;varying vec3 vPw;float hs(vec2 p){return fract(sin(dot(p,vec2(12.9,78.2)))*43758.5);}float vs(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+vec2(1,1)),f.x),f.y);}'};
   const gap="#define LOCAL_AO mix(.12,1.,smoothstep(.25,.7,abs(normalize(cross(dFdx(vPw),dFdy(vPw))).y)))\n";const plank=std({map:pd,normalMap:pn,roughnessMap:pr,aoMap:pr,roughness:1},{...tv,defs:gap,key:'plank',fcol:'{{float l=dot(diffuseColor.rgb,vec3(.3,.59,.11));diffuseColor.rgb=mix(vec3(l),diffuseColor.rgb,.30);float kn=vs(vPw.xz*vec2(1.3,9.)+vT*40.);diffuseColor.rgb*=mix(.62,1.08,smoothstep(.15,.75,kn));}diffuseColor.rgb*=vec3(.98,.68,.45)*(.55+.45*vT);float du=vs(vPw.xz*1.7)*.6+vs(vPw.xz*7.)*.4;float tr=exp(-pow(vPw.x/.5,2.))*.5;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.40,.21,.10),clamp(smoothstep(.42,.85,du)*.55+tr*smoothstep(.2,.7,du)*.6,0.,.75));}'});
   const wood=std({map:wd,normalMap:wn,roughnessMap:wr,aoMap:wr,roughness:1},{...tv,key:'wood',fcol:'{float l=dot(diffuseColor.rgb,vec3(.3,.59,.11));diffuseColor.rgb=vec3(l)*vec3(1.62,.92,.50)*vT;}'}),grey=std({map:wd,normalMap:wn,roughnessMap:wr,aoMap:wr,roughness:1},{...tv,key:'grey',fcol:'{float l=dot(diffuseColor.rgb,vec3(.3,.59,.11));diffuseColor.rgb=vec3(l)*vec3(1.55,1.12,.78)*vT;}'});
-  const put=(gs,m)=>{const o=new THREE.Mesh(mergeGeometries(gs),m);o.castShadow=o.receiveShadow=true;scene.add(o);return o};
+  // merged per stretch of trail, so what is out of sight costs nothing
+  const put=(gs,m)=>{const by=new Map();for(const g of gs){g.computeBoundingBox();const b=g.boundingBox,k=Math.round((b.min.x+b.max.x)/90)+','+Math.round((b.min.z+b.max.z)/90);(by.get(k)||by.set(k,[]).get(k)).push(g)}for(const l of by.values()){const o=new THREE.Mesh(mergeGeometries(l),m);o.castShadow=o.receiveShadow=true;scene.add(o)}};const boards=[];
   const P=course.main.pts,at=s=>P[clamp(Math.round(s*4),0,P.length-1)];const G=[],W=[],Gr=[];
   // --- start deck. top surface sits exactly on the rideable profile
   const dy=(s)=>at(s).y;const pw=.255;for(let s=-1.6;s<DECK.s1;s+=pw+.006){const y0=dy(Math.max(0,s)),y1=dy(Math.max(0,s+pw));const j=(R()-.5)*.10,z=8-s-pw/2;const y=(y0+y1)/2-.022;const k=R();const L=DECK.w+.12;const cut=-L+2*L*(.25+.5*k);const row=pick([.045,.14,.235,.33,.43,.52,.62,.71,.81,.90]);
@@ -41,7 +42,7 @@ export async function buildProps(scene,course){
   // --- signage helper
   const sign=(i,w=2.4,h=.62)=>canv(1024,Math.round(1024*h/w),(c,W0,H0)=>{const b=BR[i%BR.length];c.fillStyle=b[2];c.fillRect(0,0,W0,H0);for(let k=0;k<500;k++){c.fillStyle=`rgba(${R()<.5?'255,230,190':'20,10,5'},${R()*.05})`;c.fillRect(R()*W0,R()*H0,40+R()*300,1+R()*2)}c.fillStyle=b[1];c.textAlign='center';c.textBaseline='middle';c.font=`${i%2?'italic ':''}900 ${H0*.52}px "Arial Black",Impact,Arial`;c.fillText(b[0],W0/2,H0*.54,W0*.88);for(let k=0;k<700;k++){c.fillStyle=`rgba(150,82,44,${R()*.28})`;c.fillRect(R()*W0,H0*(1-R()*R()),1+R()*6,1+R()*4)}});
   const sm=BR.map((_,i)=>std({map:sign(i),roughness:.75}));const crate=std({map:pd,normalMap:pn,roughnessMap:pr,color:0x8a6a4c,roughness:1});
-  const board=(p,ry,i,w=2.4,h=.62)=>{const g=new THREE.BoxGeometry(w,h,.03);const o=new THREE.Mesh(g,[crate,crate,crate,crate,sm[i%6],sm[i%6]]);o.position.copy(p);o.rotation.y=ry;o.castShadow=o.receiveShadow=true;scene.add(o);return o};
+  const board=(p,ry,i,w=2.4,h=.62)=>{const g=new THREE.BoxGeometry(w,h,.03);const o=new THREE.Mesh(g,[crate,crate,crate,crate,sm[i%6],sm[i%6]]);o.position.copy(p);o.rotation.y=ry;boards.push(o);return o};
   board(V(2.75,g0+.42,1.2),-1.25,1,1.15,.72).rotation.z=.0;board(V(-2.85,g0+.42,2.6),1.35,2,1.3,.78);
   {const o=new THREE.Mesh(new THREE.BoxGeometry(.7,.75,.7),crate);o.position.set(3.0,g0+.38,1.75);o.rotation.y=.3;o.castShadow=o.receiveShadow=true;scene.add(o)}
   // tv cable snaking over the deck
@@ -64,6 +65,8 @@ export async function buildProps(scene,course){
   for(const [s,o,i] of [[40,4.2,2],[262,4.0,2],[398,-4.4,2],[470,4.4,0],[628,5.0,3]]){const p=at(s),x=p.x-p.tz*o,z=p.z+p.tx*o,y=height(x,z);const b=board(V(x,y+.42,z),Math.atan2(-p.tx,-p.tz)+(R()-.5)*.5,i,1.0,.74);b.rotation.z=(R()-.5)*.12}
   for(const [l,a,k,sd] of [[-8.5,9,1.15,41],[10.5,21,.9,90]]){const p=fp(l,0,a);const g=deadTree(sd);g.scale(k,k,k);g.rotateY(sd);g.translate(p.x,height(p.x,p.z),p.z);g.setAttribute('aT',new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(1.75),1));put([g],grey)}
   put(W,wood);put(Gr,grey);
+  { // signs: same picture, same draw call
+    const by=new Map();for(const o of boards){o.updateMatrix();const g=o.geometry.toNonIndexed();g.applyMatrix4(o.matrix);for(let f=0;f<6;f++){const m=o.material[f],q=new THREE.BufferGeometry();for(const n in g.attributes){const a=g.attributes[n];q.setAttribute(n,new THREE.BufferAttribute(a.array.slice(f*6*a.itemSize,(f+1)*6*a.itemSize),a.itemSize))}(by.get(m)||by.set(m,[]).get(m)).push(q)}}for(const [m,l] of by)put(l,m)}
   // ---------------------------------------------------------------- crowd
   const uC={value:0},uT={value:V(0,0,0)};for(let k=0;k<12;k++)for(let l=0;l<3;l++){const g=BODIES['p'+k][l];g.userData={h:1.75,r:.9};GEO['p'+k+'_L'+l]=g}for(let k=0;k<3;k++)for(let l=0;l<3;l++){const g=BODIES['h'+k][l];g.userData={h:1.75,r:.9};GEO['h'+k+'_L'+l]=g}
   const pv=`attribute vec3 iTint;attribute vec2 aReg;varying vec3 vCol,vLq;varying float vAO2,vShiny,vR;flat varying float vS;uniform float uCheer,uTime;
@@ -97,6 +100,7 @@ export async function buildProps(scene,course){
   const dh=z=>dy(8-z);const crew=(x,z,fx,fz,k,w)=>{q.setFromAxisAngle(up,Math.atan2(-(fx-x),-(fz-z)));const h=dh(z);m.compose(V(x,h,z),q,V(1.02,1.02,1.02));SP['h'+k].list.push({m:new Float32Array(m.elements),x,y:h,z,r:.9,t:[11.3+k,2+w+.01,0]})};
   crew(-1.95,2.35,.3,.6,0,0);crew(1.98,2.55,-.2,-.8,1,1);crew(2.55,2.05,-.6,.4,2,2);crew(-2.55,3.9,0,2.2,1,2);
   {const F=at(course.marks.finish+17);for(const [l,a,k,w,fl,fa] of [[-6.5,-3,1,1,0,-16],[-7.4,-1.6,0,0,0,-14],[7.2,4,1,2,0,-4],[8.1,5.2,2,1,0,-4],[-5.5,12.5,1,0,0,0],[6.0,12,0,2,0,2]]){const pt=(l,a)=>V(F.x+F.tx*a-F.tz*l,0,F.z+F.tz*a+F.tx*l),p=pt(l,a),t=pt(fl,fa);q.setFromAxisAngle(up,Math.atan2(-(t.x-p.x),-(t.z-p.z)));const h=height(p.x,p.z)-.01;m.compose(V(p.x,h,p.z),q,V(1,1,1));SP['h'+k].list.push({m:new Float32Array(m.elements),x:p.x,y:h,z:p.z,r:.9,t:[23.3+l,2+w+.01,0]})}}
+  if(MOBILE)fold(SP,[['p',12,4]]);
   const B=buckets(scene,SP);
   return{crowd:cnt,cheer:uC,center:cs,update:B.update};
 }

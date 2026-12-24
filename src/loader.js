@@ -1,6 +1,6 @@
 import * as THREE from 'three'; import SIZES from './asset-sizes.json'; import {MOBILE} from './tier.js'; import W from './load.worker.js?worker';
 const phone=new Set(SIZES.phone),abs=f=>new URL('assets/'+(MOBILE&&phone.has(f)?'m/':'')+f,document.baseURI).href;
-const total=Object.values(MOBILE?SIZES.small:SIZES.big).reduce((a,b)=>a+b,0);let got=0;export const progress={on:null};
+const total=Object.entries(MOBILE?SIZES.small:SIZES.big).reduce((a,[f,b])=>a+(MOBILE&&/^(b\w|rk|st|face|dq)_r/.test(f)?0:b),0); let got=0;export const progress={on:null};
 const add=n=>{got+=n;progress.on?.(Math.min(1,got/total))};
 const N=Math.max(2,Math.min(MOBILE?3:6,(navigator.hardwareConcurrency||4)-1)),pool=[],wait=new Map(),queue=[];let id=0;
 const feed=w=>{const j=queue.shift();w.busy=!!j;if(j)w.postMessage(j)};
